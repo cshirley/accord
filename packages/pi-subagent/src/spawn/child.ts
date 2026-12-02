@@ -154,6 +154,11 @@ export async function spawnSubagent(params: SpawnSubagentParams): Promise<SpawnS
       const proc = spawn(invocation.command, invocation.args, {
         cwd: params.cwd,
         shell: false,
+        // The child inherits TMUX_PANE, so its tmux-agent-sidebar bridge would
+        // otherwise report into the parent's pane (mixed activity log, child
+        // stop marking the parent idle). Mark it as a child; the parent's
+        // `subagent-sync` already tracks it in the sidebar.
+        env: { ...process.env, TMUX_AGENT_SIDEBAR_ROLE: "child" },
         stdio: ["ignore", "pipe", "pipe"],
       });
       emitUpdate();
