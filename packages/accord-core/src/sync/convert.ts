@@ -15,9 +15,18 @@ const CLAUDE_TOOL: Record<string, string> = {
   edit: "Edit",
 };
 
+/** pi `tier` (see subagent.json profiles) → Claude Code agent `model` alias. */
+const CLAUDE_MODEL: Record<string, string> = {
+  reasoning: "opus",
+  review: "opus",
+  workhorse: "sonnet",
+  lightweight: "haiku",
+};
+
 export type PiAgent = {
   name: string;
   description: string;
+  tier?: string;
   tools: string[];
   body: string;
 };
@@ -41,17 +50,25 @@ export function parsePiAgent(source: string): PiAgent | null {
     meta[kv[1]] = kv[2].replace(/^["']|["']$/g, "");
   }
   if (!meta.name) return null;
-  return { name: meta.name, description: meta.description ?? "", tools, body: m[2].trim() };
+  return {
+    name: meta.name,
+    description: meta.description ?? "",
+    ...(meta.tier ? { tier: meta.tier } : {}),
+    tools,
+    body: m[2].trim(),
+  };
 }
 
 export function toClaudeAgent(agent: PiAgent): string {
   const tools = [...new Set(agent.tools.map((t) => CLAUDE_TOOL[t]).filter(Boolean))];
   const desc = agent.description.replace(/"/g, '\\"');
+  const model = agent.tier ? CLAUDE_MODEL[agent.tier] : undefined;
   return [
     "---",
     `name: ${agent.name}`,
     `description: "${desc}"`,
     ...(tools.length ? [`tools: ${tools.join(", ")}`] : []),
+    ...(model ? [`model: ${model}`] : []),
     "---",
     GENERATED_MARKER,
     "",
@@ -78,7 +95,11 @@ export function toClaudeMcp(servers: Record<string, PiMcpServer>): {
     if (s.enabled === false) continue;
     if (s.url) out[name] = { type: "http", url: s.url };
     else if (s.command)
-      out[name] = { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) };
+      out[name] = {
+        command: s.command,
+        args: s.args ?? [],
+        ...(s.env ? { env: s.env } : {}),
+      };
   }
   return { mcpServers: out };
 }
