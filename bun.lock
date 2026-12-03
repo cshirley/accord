@@ -74,6 +74,13 @@
         "@clive.shirley/accord-core": "workspace:*",
       },
     },
+    "packages/accord-integrations": {
+      "name": "@clive.shirley/accord-integrations",
+      "version": "0.1.0",
+      "dependencies": {
+        "@clive.shirley/accord-core": "workspace:*",
+      },
+    },
     "packages/accord-mcp": {
       "name": "@clive.shirley/accord-mcp",
       "version": "0.1.0",
@@ -99,7 +106,7 @@
       },
       "dependencies": {
         "@clive.shirley/accord-git": "workspace:*",
-        "@clive.shirley/pi-integrations": "workspace:*",
+        "@clive.shirley/accord-integrations": "workspace:*",
       },
     },
     "packages/pi-accord": {
@@ -134,7 +141,7 @@
       "name": "@clive.shirley/pi-integrations",
       "version": "0.1.0",
       "dependencies": {
-        "@clive.shirley/accord-core": "workspace:*",
+        "@clive.shirley/accord-integrations": "workspace:*",
       },
       "peerDependencies": {
         "@earendil-works/pi-coding-agent": "^1.3.0",
@@ -234,6 +241,8 @@
     "@clive.shirley/accord-core": ["@clive.shirley/accord-core@workspace:packages/accord-core"],
 
     "@clive.shirley/accord-git": ["@clive.shirley/accord-git@workspace:packages/accord-git"],
+
+    "@clive.shirley/accord-integrations": ["@clive.shirley/accord-integrations@workspace:packages/accord-integrations"],
 
     "@clive.shirley/accord-mcp": ["@clive.shirley/accord-mcp@workspace:packages/accord-mcp"],
 

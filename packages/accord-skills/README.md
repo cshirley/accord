@@ -9,7 +9,7 @@ Standalone Pi skills for git workflow — **no ACCORD harness** (`/dev`, `dev_*`
 | `doc-verify` | `python3` and `git` (optional `mmdc` for mermaid) |
 | `review` | **accord-git** + **pi-subagent** + review agents (see install) |
 | `workflow-retro` | Bun only (reads `~/.config/pi/agent/sessions`) |
-| `crq-notify` | **pi-integrations** (Jira + Slack + GitHub tools) |
+| `crq-notify` | **accord-integrations** (Jira + Slack tools via `accord-tools`) + GitHub tools |
 
 ## Install (harness-free)
 

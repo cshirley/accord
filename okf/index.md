@@ -7,7 +7,7 @@ okf_version: "0.2"
 Knowledge bundle for the [ACCORD](https://github.com/cshirley/accord) monorepo — the agentic
 delivery harness behind Pi's `/dev` command, the headless `accord` CLI, the `accord-mcp` stdio
 server, the GitHub Actions autopipeline, harness-neutral skills
-(`accord-skills`), harness-neutral git tools (`accord-git`), and the companion Pi extensions (`pi-subagent`, `pi-thrift`,
+(`accord-skills`), harness-neutral git and integration tools (`accord-git`, `accord-integrations`), and the companion Pi extensions (`pi-subagent`, `pi-thrift`,
 `pi-integrations`).
 
 Concept IDs are bundle-relative paths without `.md` (e.g. `architecture/orchestration`).

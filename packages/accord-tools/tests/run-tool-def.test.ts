@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineTool, runToolDef } from "@clive.shirley/pi-integrations/src/framework.js";
+import { defineTool, runToolDef } from "@clive.shirley/accord-integrations/src/framework.js";
 
 type P = { id: string };
 type R = { value: string };

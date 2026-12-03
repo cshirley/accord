@@ -64,7 +64,8 @@ packages/                      Bun workspaces — Pi extensions bundled with pi-
   pi-thrift/
     src/                       /thrift (alias /tp) input + output token pruning
     tests/
-  pi-integrations/src/         Jira / Slack / Google Workspace integrations
+  accord-integrations/src/     Jira / Slack / Google Workspace tool defs (run via accord-tools)
+  pi-integrations/src/         /<service>-setup and /<service>-status pi commands
   accord-ci/                   GitHub Actions autopipeline scripts + contract tests
 
 scripts/install-dev.sh         pi install + install:assets (`install:dev`)

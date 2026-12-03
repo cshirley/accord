@@ -2,13 +2,13 @@
   "name": "@clive.shirley/accord-tools",
   "version": "0.1.0",
   "private": true,
-  "description": "Harness-neutral CLI over accord-git and pi-integrations tool defs (git/gh/Jira/Slack/Google) for any agent or CI",
+  "description": "Harness-neutral CLI over accord-git and accord-integrations tool defs (git/gh/Jira/Slack/Google) for any agent or CI",
   "type": "module",
   "bin": {
     "accord-tools": "./src/main.ts"
   },
   "dependencies": {
     "@clive.shirley/accord-git": "workspace:*",
-    "@clive.shirley/pi-integrations": "workspace:*"
+    "@clive.shirley/accord-integrations": "workspace:*"
   }
 }

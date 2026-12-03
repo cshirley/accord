@@ -1,13 +1,13 @@
 /**
- * Host-neutral registry over accord-git and pi-integrations tool defs.
+ * Host-neutral registry over accord-git and accord-integrations tool defs.
  * The accord-tools CLI is the only way any harness (pi, Claude Code, Cursor, CI)
  * runs these tools; none of them registers the defs as native tools.
  */
 
 import { gitToolDefs } from "@clive.shirley/accord-git/src/index.js";
-import { runToolDef } from "@clive.shirley/pi-integrations/src/framework.js";
-import { integrationToolDefs } from "@clive.shirley/pi-integrations/src/index.js";
-import { resetMcpRegistry } from "@clive.shirley/pi-integrations/src/mcp-registry.js";
+import { runToolDef } from "@clive.shirley/accord-integrations/src/framework.js";
+import { integrationToolDefs } from "@clive.shirley/accord-integrations/src/index.js";
+import { resetMcpRegistry } from "@clive.shirley/accord-integrations/src/mcp-registry.js";
 
 export type ParamDef = {
   type: "string" | "number" | "boolean" | "string[]" | "number[]";

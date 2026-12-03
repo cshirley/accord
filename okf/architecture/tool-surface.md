@@ -47,7 +47,7 @@ Default on (`ACCORD_DYNAMIC_TOOLS=0` disables). Core set always active: `dev_int
 `dev_trace`, `subagent`. Bundles `spec`, `plan`, `code`, `init`, `meta` activate on `/dev` subcommands,
 bootstrap, orchestration dispatch, or when the model calls an inactive `dev_*` tool.
 
-`accord-git` / `pi-integrations` tools are not pi tools: every harness runs them with the
+`accord-git` / `accord-integrations` tools are not pi tools: every harness runs them with the
 `accord-tools` CLI (`accord-tools run <name>`). `PI_PROGRESSIVE_TOOLS=0` still disables
 the `dev_*` dynamic activation above.
 

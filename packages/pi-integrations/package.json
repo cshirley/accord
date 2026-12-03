@@ -2,7 +2,7 @@
   "name": "@clive.shirley/pi-integrations",
   "version": "0.1.0",
   "private": true,
-  "description": "Host-neutral Jira, Slack, Google Workspace tool defs (run via the accord-tools CLI) plus pi setup/status commands",
+  "description": "pi setup/status commands (/jira-*, /slack-*, /google-*) for the accord-integrations tool defs",
   "keywords": [
     "pi-package"
   ],
@@ -20,6 +20,6 @@
     ]
   },
   "dependencies": {
-    "@clive.shirley/accord-core": "workspace:*"
+    "@clive.shirley/accord-integrations": "workspace:*"
   }
 }

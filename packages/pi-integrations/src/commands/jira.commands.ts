@@ -1,6 +1,6 @@
-import { getJiraAuth, setJiraAuth } from "../auth.js";
-import { defineCommands } from "../framework.js";
-import { makeJiraRequest } from "../services/jira.client.js";
+import { getJiraAuth, setJiraAuth } from "@clive.shirley/accord-integrations/src/auth.js";
+import { defineCommands } from "@clive.shirley/accord-integrations/src/framework.js";
+import { makeJiraRequest } from "@clive.shirley/accord-integrations/src/services/jira.client.js";
 
 export default defineCommands("jira", {
   setup: {
