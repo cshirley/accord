@@ -23,10 +23,21 @@ const CLAUDE_MODEL: Record<string, string> = {
   lightweight: "haiku",
 };
 
+/** pi `thinking` level → Claude Code agent `effort`. pi `off`/`minimal` have no lower Claude level. */
+const CLAUDE_EFFORT: Record<string, string> = {
+  off: "low",
+  minimal: "low",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+};
+
 export type PiAgent = {
   name: string;
   description: string;
   tier?: string;
+  thinking?: string;
   tools: string[];
   body: string;
 };
@@ -54,6 +65,7 @@ export function parsePiAgent(source: string): PiAgent | null {
     name: meta.name,
     description: meta.description ?? "",
     ...(meta.tier ? { tier: meta.tier } : {}),
+    ...(meta.thinking ? { thinking: meta.thinking } : {}),
     tools,
     body: m[2].trim(),
   };
@@ -63,12 +75,14 @@ export function toClaudeAgent(agent: PiAgent): string {
   const tools = [...new Set(agent.tools.map((t) => CLAUDE_TOOL[t]).filter(Boolean))];
   const desc = agent.description.replace(/"/g, '\\"');
   const model = agent.tier ? CLAUDE_MODEL[agent.tier] : undefined;
+  const effort = agent.thinking ? CLAUDE_EFFORT[agent.thinking] : undefined;
   return [
     "---",
     `name: ${agent.name}`,
     `description: "${desc}"`,
     ...(tools.length ? [`tools: ${tools.join(", ")}`] : []),
     ...(model ? [`model: ${model}`] : []),
+    ...(effort ? [`effort: ${effort}`] : []),
     "---",
     GENERATED_MARKER,
     "",

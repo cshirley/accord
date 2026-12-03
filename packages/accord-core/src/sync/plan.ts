@@ -91,7 +91,8 @@ export function planSync(input: SyncInputs): SyncAction[] {
   for (const src of input.skillSources) {
     for (const name of dirs(src)) {
       const md = readFileSync(join(src, name, "SKILL.md"), "utf8");
-      const refs = findPiOnlyRefs(md);
+      // Skills that also document the `accord-tools run` route work outside pi; only flag the rest.
+      const refs = md.includes("accord-tools run") ? [] : findPiOnlyRefs(md);
       if (refs.length)
         actions.push({
           kind: "warn",
