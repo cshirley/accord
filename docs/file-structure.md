@@ -60,7 +60,7 @@ packages/                      Bun workspaces — Pi extensions bundled with pi-
   pi-subagent/
     src/                       subagent tool + agent discovery
     tests/
-  pi-git/src/                  framework.ts, defs/, lib/ — git_commit_*, gh_pr_*, repo_* tool defs (run via accord-tools)
+  accord-git/src/                  framework.ts, defs/, lib/ — git_commit_*, gh_pr_*, repo_* tool defs (run via accord-tools)
   pi-thrift/
     src/                       /thrift (alias /tp) input + output token pruning
     tests/

@@ -1,4 +1,4 @@
-# pi-git
+# accord-git
 
 Host-neutral tool defs for git workflows: **`git_commit_*`**, **`gh_pr_*`**, **`gh_ci_context`**, **`git_review_*`**, **`pr_review_*`**, **`repo_*`** and **`git_worktree_resolve`**.
 
@@ -48,7 +48,7 @@ There are no worktree-management tools. Use plain `git worktree` with the `.work
 
 ```mermaid
 flowchart TB
-  P["packages/pi-git/"]
+  P["packages/accord-git/"]
   P --> idx["src/index.ts — gitToolDefs"]
   P --> fw["src/framework.ts — defineTool, ToolDef types"]
   P --> lib["src/lib/ — git.ts, diff.ts, commit/, pr/, review/, harness/, worktree/resolve.ts"]

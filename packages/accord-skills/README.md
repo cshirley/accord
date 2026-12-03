@@ -4,10 +4,10 @@ Standalone Pi skills for git workflow — **no ACCORD harness** (`/dev`, `dev_*`
 
 | Skill | Needs |
 | --- | --- |
-| `commit`, `pr`, `verify`, `worktree`, `ci-debug` | **pi-git** (`verify` and `worktree` also ship host-neutral scripts: `git`, `bash`) |
+| `commit`, `pr`, `verify`, `worktree`, `ci-debug` | **accord-git** tools via `accord-tools` CLI (`verify` and `worktree` also ship host-neutral scripts: `git`, `bash`) |
 | `brief`, `reuse-scout`, `risk-checklist` | Nothing required; optional `accord` CLI for `brief` harness mode |
 | `doc-verify` | `python3` and `git` (optional `mmdc` for mermaid) |
-| `review` | **pi-git** + **pi-subagent** + review agents (see install) |
+| `review` | **accord-git** + **pi-subagent** + review agents (see install) |
 | `workflow-retro` | Bun only (reads `~/.config/pi/agent/sessions`) |
 | `crq-notify` | **pi-integrations** (Jira + Slack + GitHub tools) |
 
@@ -21,7 +21,7 @@ bash scripts/install-skills.sh
 bash scripts/install-skills.sh --integrations
 ```
 
-This runs `pi install` on **pi-subagent**, **pi-git**, and **accord-skills** only — not `pi-accord`, not `accord` CLI, not full `install:assets` (providers, phase agents).
+This installs the `accord-tools` CLI shims (git tools from **accord-git**) and runs `pi install` on **pi-subagent** and **accord-skills** only — not `pi-accord`, not full `install:assets` (providers, phase agents).
 
 Review agents (`review-code`, `review-security`, `review-test`) are symlinked into `~/.config/pi/agent/agents/accord/` via:
 
@@ -33,7 +33,7 @@ bun packages/accord-skills/scripts/install-review-agents.ts --force
 
 ```bash
 pi install /path/to/accord/packages/pi-subagent
-pi install /path/to/accord/packages/pi-git
+bun /path/to/accord/packages/accord-cli/scripts/install-shim.ts
 pi install /path/to/accord/packages/accord-skills
 bun /path/to/accord/packages/accord-skills/scripts/install-review-agents.ts --force
 ```

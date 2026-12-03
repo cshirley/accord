@@ -1,6 +1,6 @@
 # ACCORD
 
-`@clive.shirley/accord` is a Bun-workspaces monorepo for **ACCORD**, an agentic delivery harness: agree the work, persist it as schema-validated artifacts (brief → spec → plan → verify), route isolated phase/review agents, and verify evidence before handoff. It ships the Pi `/dev` command (`packages/pi-accord`), the headless `accord` CLI, the `accord-mcp` stdio server, a GitHub Actions autopipeline, the `accord-tools` CLI, harness-neutral skills (`accord-skills`), and companion Pi packages (`pi-subagent`, `pi-thrift`, `pi-integrations`; `pi-git` holds tool defs only). One `pi install <repo>` registers all of them.
+`@clive.shirley/accord` is a Bun-workspaces monorepo for **ACCORD**, an agentic delivery harness: agree the work, persist it as schema-validated artifacts (brief → spec → plan → verify), route isolated phase/review agents, and verify evidence before handoff. It ships the Pi `/dev` command (`packages/pi-accord`), the headless `accord` CLI, the `accord-mcp` stdio server, a GitHub Actions autopipeline, the `accord-tools` CLI, harness-neutral skills (`accord-skills`), and companion Pi packages (`pi-subagent`, `pi-thrift`, `pi-integrations`; `accord-git` holds tool defs only). One `pi install <repo>` registers all of them.
 
 This file is loaded into every session, so it holds only what always applies. Everything else lives in the OKF bundle.
 

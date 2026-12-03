@@ -14,7 +14,7 @@ on:
       - "packages/accord-cli/**"
       - "packages/accord-tools/**"
       - "packages/pi-adapters/**"
-      - "packages/pi-git/**"
+      - "packages/accord-git/**"
       - "packages/pi-integrations/**"
       - ".github/workflows/harness-neutral-cli.yml"
 

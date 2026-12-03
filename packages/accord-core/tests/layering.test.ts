@@ -63,10 +63,10 @@ describe("ASDLC-1/AC-28 accord-core import boundary (ASDLC-1/TC-29)", () => {
     const bad = [
       "@earendil-works/pi-coding-agent",
       "@earendil-works/pi-tui/dist",
-      "@clive.shirley/pi-git",
+      "@clive.shirley/pi-thrift",
       "@clive.shirley/pi-accord",
       "@clive.shirley/pi-subagent/src/x",
-      "../../../pi-git/src/index.js",
+      "../../../pi-thrift/src/index.js",
       "../../../pi-accord/src/x.js",
       "../../../../packages/pi-subagent/src/x.js",
       "../../../../node_modules/@earendil-works/pi-ai/dist/index.js",
@@ -102,9 +102,9 @@ describe("ASDLC-1/AC-28 accord-core import boundary (ASDLC-1/TC-29)", () => {
     it("ASDLC-1/AC-28 a /* inside a string literal does not hide a later import", () => {
       expect(
         extractSpecifiers(
-          'const g = "src/**/*.ts";\nasync function f(){ return import("../../../pi-git/src/x.js"); }\n/** doc */\nexport {};',
+          'const g = "src/**/*.ts";\nasync function f(){ return import("../../../pi-thrift/src/x.js"); }\n/** doc */\nexport {};',
         ),
-      ).toContain("../../../pi-git/src/x.js");
+      ).toContain("../../../pi-thrift/src/x.js");
     });
     it("ASDLC-1/AC-28 extracts static, side-effect, re-export, dynamic and require specifiers", () => {
       const src = [

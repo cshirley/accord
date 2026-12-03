@@ -1,5 +1,5 @@
 /**
- * pi-git — host-neutral git / gh / review / verify tool defs.
+ * accord-git — host-neutral git / gh / review / verify tool defs.
  *
  * Not a pi extension: no harness registers these as native tools. Every harness
  * (pi, Claude Code, Cursor, CI) runs them through the `accord-tools` CLI:

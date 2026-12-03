@@ -83,8 +83,8 @@ if (!manifest.requires?.cli?.includes("accord-tools")) {
   );
 }
 
-if (manifest.requires?.pi_extensions?.includes("@clive.shirley/pi-git")) {
-  fail("manifest.pi must not depend on the pi-git extension: its tools run via accord-tools");
+if (manifest.requires?.pi_extensions?.includes("@clive.shirley/accord-git")) {
+  fail("manifest.pi must not depend on the accord-git extension: its tools run via accord-tools");
 }
 
 const reviewAgentsDir = join(repoRoot, "packages", "accord-assets", "agents", "accord");

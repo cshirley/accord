@@ -4,7 +4,7 @@ import type { GitToolExecuteContext } from "../src/framework.js";
 import { formatReviewContext } from "../src/lib/review/context.js";
 import { formatReviewTasks, runGitReviewTasks } from "../src/lib/review/tasks.js";
 
-describe("pi-git standalone review wrappers", () => {
+describe("accord-git standalone review wrappers", () => {
   test("runGitReviewTasks passes local_layers into briefs", () => {
     const { tasks } = runGitReviewTasks({
       diff_path: "/tmp/diff.patch",

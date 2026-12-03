@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * accord-tools — run pi-git / pi-integrations tools from any harness or CI.
+ * accord-tools — run accord-git / pi-integrations tools from any harness or CI.
  *
  *   accord-tools list [--json]
  *   accord-tools describe <name>

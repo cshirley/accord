@@ -1,10 +1,10 @@
 /**
- * Host-neutral registry over pi-git and pi-integrations tool defs.
+ * Host-neutral registry over accord-git and pi-integrations tool defs.
  * The accord-tools CLI is the only way any harness (pi, Claude Code, Cursor, CI)
  * runs these tools; none of them registers the defs as native tools.
  */
 
-import { gitToolDefs } from "@clive.shirley/pi-git/src/index.js";
+import { gitToolDefs } from "@clive.shirley/accord-git/src/index.js";
 import { runToolDef } from "@clive.shirley/pi-integrations/src/framework.js";
 import { integrationToolDefs } from "@clive.shirley/pi-integrations/src/index.js";
 import { resetMcpRegistry } from "@clive.shirley/pi-integrations/src/mcp-registry.js";

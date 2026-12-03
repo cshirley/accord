@@ -1,5 +1,5 @@
 /**
- * Resolve any git worktree path (not only pi-git managed wt/* trees).
+ * Resolve any git worktree path (not only accord-git managed wt/* trees).
  */
 
 import { git } from "../git.js";

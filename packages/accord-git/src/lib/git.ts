@@ -238,7 +238,7 @@ export async function withTempFile<T>(
   content: string,
   fn: (path: string) => Promise<T>,
 ): Promise<T> {
-  const path = join(tmpdir(), `pi-git-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const path = join(tmpdir(), `accord-git-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   try {
     await writeFile(path, content, "utf8");
     return await fn(path);
