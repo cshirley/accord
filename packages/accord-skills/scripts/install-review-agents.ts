@@ -41,7 +41,7 @@ function parseArgs(argv: string[]): Args {
       args.dryRun = true;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: bun packages/pi-skills/scripts/install-review-agents.ts [--target PATH] [--force] [--dry-run]",
+        "Usage: bun packages/accord-skills/scripts/install-review-agents.ts [--target PATH] [--force] [--dry-run]",
       );
       process.exit(0);
     } else {

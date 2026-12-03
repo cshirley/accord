@@ -10,8 +10,8 @@ disable-model-invocation: true
 
 # CRQ notify
 
-This file in `@clive.shirley/pi-skills` is the source of truth at
-`packages/pi-skills/skills/crq-notify/SKILL.md`.
+This file in `@clive.shirley/accord-skills` is the source of truth at
+`packages/accord-skills/skills/crq-notify/SKILL.md`.
 
 Deterministic work lives in accord integration tools — do not re-implement Jira
 link extraction, status logic, channel resolution, or Slack delivery in ad hoc

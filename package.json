@@ -11,7 +11,7 @@
   "scripts": {
     "test": "bun test",
     "validate:schemas": "node packages/accord-core/schemas/examples/validate-examples.mjs",
-    "validate:assets": "bun packages/accord-assets/scripts/validate-assets.ts && bun packages/pi-skills/scripts/validate-pi-skills.ts",
+    "validate:assets": "bun packages/accord-assets/scripts/validate-assets.ts && bun packages/accord-skills/scripts/validate-skills.ts",
     "validate:okf": "bun scripts/validate-okf.ts",
     "validate:ste": "bun scripts/validate-ste.ts",
     "validate:features": "bun scripts/validate-features.ts",
@@ -19,7 +19,7 @@
     "install:assets:force": "bun packages/pi-accord/scripts/install-assets.ts --force",
     "install:shim": "bun packages/accord-cli/scripts/install-shim.ts",
     "install:dev": "bash scripts/install-dev.sh",
-    "install:pi-skills": "bash scripts/install-pi-skills.sh",
+    "install:skills": "bash scripts/install-skills.sh",
     "update:model-pricing": "bun packages/accord-core/scripts/update-model-pricing.ts",
     "check:bundle": "bun build ./packages/pi-accord/src/index.ts --target=node --outfile=/tmp/accord-check.js --external @earendil-works/pi-ai --external @earendil-works/pi-agent-core --external @earendil-works/pi-coding-agent --external @earendil-works/pi-tui --external @clive.shirley/accord-core --external typebox",
     "check:types": "tsc --noEmit",
@@ -73,20 +73,20 @@
       "./packages/pi-accord/src/index.ts"
     ],
     "skills": [
-      "./packages/pi-skills/skills/brief",
-      "./packages/pi-skills/skills/ci-debug",
-      "./packages/pi-skills/skills/commit",
-      "./packages/pi-skills/skills/doc-verify",
-      "./packages/pi-skills/skills/crq-notify",
-      "./packages/pi-skills/skills/pr",
-      "./packages/pi-skills/skills/pr-review",
-      "./packages/pi-skills/skills/review",
-      "./packages/pi-skills/skills/reuse-scout",
-      "./packages/pi-skills/skills/risk-checklist",
-      "./packages/pi-skills/skills/workflow-retro",
-      "./packages/pi-skills/skills/ste",
-      "./packages/pi-skills/skills/verify",
-      "./packages/pi-skills/skills/worktree"
+      "./packages/accord-skills/skills/brief",
+      "./packages/accord-skills/skills/ci-debug",
+      "./packages/accord-skills/skills/commit",
+      "./packages/accord-skills/skills/doc-verify",
+      "./packages/accord-skills/skills/crq-notify",
+      "./packages/accord-skills/skills/pr",
+      "./packages/accord-skills/skills/pr-review",
+      "./packages/accord-skills/skills/review",
+      "./packages/accord-skills/skills/reuse-scout",
+      "./packages/accord-skills/skills/risk-checklist",
+      "./packages/accord-skills/skills/workflow-retro",
+      "./packages/accord-skills/skills/ste",
+      "./packages/accord-skills/skills/verify",
+      "./packages/accord-skills/skills/worktree"
     ],
     "agents": [
       "./packages/accord-assets/agents"

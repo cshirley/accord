@@ -17,7 +17,7 @@ describe("install-review-agents", () => {
   });
 
   test("dry-run links three review agents from accord-assets", async () => {
-    tempTarget = mkdtempSync(join(tmpdir(), "pi-skills-agent-install-"));
+    tempTarget = mkdtempSync(join(tmpdir(), "accord-skills-agent-install-"));
     const proc = Bun.spawn(["bun", scriptPath, "--target", tempTarget, "--dry-run", "--force"], {
       cwd: repoRoot,
       stdout: "pipe",
@@ -38,7 +38,7 @@ describe("install-review-agents", () => {
   });
 
   test("creates symlinks under target agents/accord", async () => {
-    tempTarget = mkdtempSync(join(tmpdir(), "pi-skills-agent-install-"));
+    tempTarget = mkdtempSync(join(tmpdir(), "accord-skills-agent-install-"));
     const proc = Bun.spawn(["bun", scriptPath, "--target", tempTarget, "--force"], {
       cwd: repoRoot,
       stdout: "pipe",

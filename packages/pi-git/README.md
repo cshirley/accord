@@ -58,4 +58,4 @@ flowchart TB
 
 To add a tool: implement it under `src/lib/`, add `src/defs/<name>.ts` exporting `defineTool({ ... })`, and append it to `gitToolDefs` in `src/index.ts`. It then appears in `accord-tools list`.
 
-Pair commit/PR tools with standalone skills under `packages/pi-skills/skills/commit` and `pr`.
+Pair commit/PR tools with standalone skills under `packages/accord-skills/skills/commit` and `pr`.

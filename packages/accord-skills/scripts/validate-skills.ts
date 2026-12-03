@@ -47,8 +47,8 @@ function sameList(label: string, actual: string[], expected: string[]): void {
 
 if (manifest.schema_version !== "1.0") fail("manifest.pi schema_version must be 1.0");
 if (manifest.host !== "pi") fail("manifest.pi host must be pi");
-if (manifest.package !== "@clive.shirley/pi-skills") {
-  fail(`manifest.pi package must be @clive.shirley/pi-skills (got ${manifest.package})`);
+if (manifest.package !== "@clive.shirley/accord-skills") {
+  fail(`manifest.pi package must be @clive.shirley/accord-skills (got ${manifest.package})`);
 }
 
 for (const skill of manifest.assets.skills) {
@@ -65,7 +65,7 @@ const pkgSkills = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")
 const localPiSkills = (pkgSkills.pi?.skills ?? []).map(
   (entry) => entry.replace(/\/+$/, "").split("/").pop() ?? entry,
 );
-sameList("pi-skills package.json pi.skills vs manifest", localPiSkills, manifest.assets.skills);
+sameList("accord-skills package.json pi.skills vs manifest", localPiSkills, manifest.assets.skills);
 
 const rootPkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as PackageJson;
 const rootPiSkills = (rootPkg.pi?.skills ?? []).map(
@@ -101,4 +101,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`pi-skills validation passed (${manifest.assets.skills.length} skills)`);
+console.log(`accord-skills validation passed (${manifest.assets.skills.length} skills)`);

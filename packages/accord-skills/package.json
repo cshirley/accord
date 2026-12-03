@@ -1,8 +1,8 @@
 {
-  "name": "@clive.shirley/pi-skills",
+  "name": "@clive.shirley/accord-skills",
   "version": "0.1.0",
   "private": true,
-  "description": "Standalone Pi skills — no ACCORD harness. Tools run via the accord-tools CLI (+ pi-subagent for review). Install: bash scripts/install-pi-skills.sh",
+  "description": "Standalone Pi skills — no ACCORD harness. Tools run via the accord-tools CLI (+ pi-subagent for review). Install: bash scripts/install-skills.sh",
   "keywords": [
     "pi-package"
   ],

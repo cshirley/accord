@@ -35,7 +35,7 @@ export type SyncAction =
 
 export type SyncInputs = {
   home: string;
-  /** Extra skill source dirs (each holds <skill>/SKILL.md), e.g. pi skills + accord pi-skills. */
+  /** Extra skill source dirs (each holds <skill>/SKILL.md), e.g. pi skills + accord-skills. */
   skillSources: string[];
   /**
    * Also link sources into ~/.agents/skills (Codex reads it natively). Off by default:

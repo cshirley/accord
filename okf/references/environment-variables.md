@@ -67,7 +67,7 @@ sources:
 | `ACCORD_PI_AGENT_DIR` | `~/.config/pi/agent` |
 | `ACCORD_ASSETS_DIR` (deprecated `ACCORD_HARNESS_PKG_DIR`) | `packages/accord-assets` |
 | `ACCORD_PI_PKG_DIR` | `packages/pi-accord` |
-| `ACCORD_PI_SKILLS_DIR` | `packages/pi-skills` |
+| `ACCORD_SKILLS_DIR` (deprecated `ACCORD_PI_SKILLS_DIR`) | `packages/accord-skills` |
 
 # CI (accord-ci)
 

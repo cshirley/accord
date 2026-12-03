@@ -54,8 +54,8 @@ packages/                      Bun workspaces — Pi extensions bundled with pi-
       queries/                 Pi-backed subagent spawn preflight
     assets/                    Pi skills + CI templates (agents/providers → accord-assets)
     scripts/                   install-assets, runtime-smoke
-  pi-skills/                   standalone Pi skills (commit, pr, review, verify, worktree, brief, reuse-scout, risk-checklist, doc-verify, crq-notify, …)
-    scripts/                   validate-pi-skills
+  accord-skills/               harness-neutral skills (commit, pr, review, verify, worktree, brief, reuse-scout, risk-checklist, doc-verify, crq-notify, …)
+    scripts/                   validate-skills
     tests/                     Pi adapter tests only (hooks, CLI client, spawn UI, …)
   pi-subagent/
     src/                       subagent tool + agent discovery

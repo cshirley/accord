@@ -51,7 +51,7 @@ answers in the decision queue (`/dev review`). See [Artifacts and state](/refere
 | `accord` CLI | Headless orchestration, no Pi REPL | [accord CLI](/references/accord-cli.md) |
 | `accord-mcp` | `dev_*` tools over stdio MCP (Cursor etc.) | [Tool surface](/architecture/tool-surface.md) |
 | Autopipeline | Jira ticket → PR in GitHub Actions | [Adopt autopipeline](/playbooks/adopt-autopipeline.md) |
-| `pi-skills` | `/commit`, `/pr`, `/review`, `/verify` without the harness | [Monorepo packages](/architecture/monorepo-packages.md) |
+| `accord-skills` | `/commit`, `/pr`, `/review`, `/verify` without the harness | [Monorepo packages](/architecture/monorepo-packages.md) |
 
 # Principles
 

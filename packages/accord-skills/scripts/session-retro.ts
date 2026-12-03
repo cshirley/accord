@@ -3,7 +3,7 @@
  * Analyze Pi session jsonl logs for workflow friction and skill gaps.
  *
  * Usage:
- *   bun packages/pi-skills/scripts/session-retro.ts [--json] [--sessions-root PATH] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
+ *   bun packages/accord-skills/scripts/session-retro.ts [--json] [--sessions-root PATH] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
  *
  * `--since` keeps sessions whose file name timestamp is on or after the date and `--until` keeps
  * those strictly before it, so a pilot window can be compared with the sessions before it. The `gates` and `adoption` sections measure the

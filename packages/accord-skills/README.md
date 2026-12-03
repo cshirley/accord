@@ -1,4 +1,4 @@
-# @clive.shirley/pi-skills
+# @clive.shirley/accord-skills
 
 Standalone Pi skills for git workflow — **no ACCORD harness** (`/dev`, `dev_*`, work items).
 
@@ -16,17 +16,17 @@ Standalone Pi skills for git workflow — **no ACCORD harness** (`/dev`, `dev_*`
 From the monorepo root:
 
 ```bash
-bash scripts/install-pi-skills.sh
+bash scripts/install-skills.sh
 # optional: Jira/Slack for crq-notify
-bash scripts/install-pi-skills.sh --integrations
+bash scripts/install-skills.sh --integrations
 ```
 
-This runs `pi install` on **pi-subagent**, **pi-git**, and **pi-skills** only — not `pi-accord`, not `accord` CLI, not full `install:assets` (providers, phase agents).
+This runs `pi install` on **pi-subagent**, **pi-git**, and **accord-skills** only — not `pi-accord`, not `accord` CLI, not full `install:assets` (providers, phase agents).
 
 Review agents (`review-code`, `review-security`, `review-test`) are symlinked into `~/.config/pi/agent/agents/accord/` via:
 
 ```bash
-bun packages/pi-skills/scripts/install-review-agents.ts --force
+bun packages/accord-skills/scripts/install-review-agents.ts --force
 ```
 
 ## Manual install
@@ -34,13 +34,13 @@ bun packages/pi-skills/scripts/install-review-agents.ts --force
 ```bash
 pi install /path/to/accord/packages/pi-subagent
 pi install /path/to/accord/packages/pi-git
-pi install /path/to/accord/packages/pi-skills
-bun /path/to/accord/packages/pi-skills/scripts/install-review-agents.ts --force
+pi install /path/to/accord/packages/accord-skills
+bun /path/to/accord/packages/accord-skills/scripts/install-review-agents.ts --force
 ```
 
 ## vs full ACCORD
 
-| | `install-pi-skills.sh` | `install-dev.sh` (full) |
+| | `install-skills.sh` | `install-dev.sh` (full) |
 | --- | --- | --- |
 | `/commit`, `/pr`, `/review`, `/verify`, … | yes | yes |
 | `git_*`, `gh_*`, `repo_verify`, `wt_*` | yes | yes |

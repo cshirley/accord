@@ -36,7 +36,7 @@ Standalone review uses two accord tools for diff + task briefs, run through the 
 - `git_review_tasks` params: `diff_path`, `source` (use `details.normalized_source`), `file_list`, `local_layers` when present, and `test_output` in wave 2 only.
 - **Do not** paste the full diff into subagent briefs; reviewers read `details.diff_path` from `git_review_context`.
 - Reviewers are read-only. Subagents may start in the session directory: when `details.repo_root` is not the session directory, put `Repository root: <repo_root>. Use absolute paths under it.` on the first line of each prompt, then the task text.
-- Reviewer agents are `review-code`, `review-security`, `review-test` (installed by `accord-sync --apply` or `bash scripts/install-pi-skills.sh`). If one is unknown, ask the user to install it; do not substitute a general-purpose agent.
+- Reviewer agents are `review-code`, `review-security`, `review-test` (installed by `accord-sync --apply` or `bash scripts/install-skills.sh`). If one is unknown, ask the user to install it; do not substitute a general-purpose agent.
 - If `accord-tools` is not on `PATH`, ask the user to run `bun run install:shim` in the accord repo.
 
 ## When to use
@@ -132,7 +132,7 @@ Collect return packets from **all** subagent calls for Step 3.
 | `review-security` | 1 (or only wave when no test files) |
 | `review-test` | 2 only when `has_test_files` |
 
-Agents resolve by name (`review-code`, `review-security`, `review-test`) from the harness's agent directory (`accord-sync --apply` installs them for each harness). Install without the harness: `bun packages/pi-skills/scripts/install-review-agents.ts --force` (or `bash scripts/install-pi-skills.sh`).
+Agents resolve by name (`review-code`, `review-security`, `review-test`) from the harness's agent directory (`accord-sync --apply` installs them for each harness). Install without the harness: `bun packages/accord-skills/scripts/install-review-agents.ts --force` (or `bash scripts/install-skills.sh`).
 
 ## Step 3 — Synthesise
 
