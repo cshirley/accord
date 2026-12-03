@@ -108,6 +108,18 @@ const VERIFY_COMMAND =
 const COMMIT_COMMAND = /^git( -C \S+)? commit\b/;
 const PR_COMMAND = /^gh pr (create|edit)\b/;
 const CI_COMMAND = /^gh (pr checks|run (view|watch|list))\b/;
+// Accord tools run as `accord-tools run <tool>` from bash in every harness; older pi sessions call
+// them natively by the same name. Both count the same. Anchored to a segment start, so
+// `rg 'accord-tools run repo_verify'` is only a mention.
+const ACCORD_TOOLS_RUN = /^(?:\S*\/)?accord-tools run ([\w-]+)/;
+const REVIEW_TOOLS = new Set(["git_review_context", "git_review_tasks", "pr_review_context"]);
+// Plain-git worktree creation replaced the pi-only wt_create tool.
+const WORKTREE_ADD = /^git( -C \S+)? worktree add\b/;
+
+/** Drop shell constructs (`if`, `then`, `time`, `exec`, `sudo`, `!`) in front of a command. */
+function stripShellPrefix(text: string): string {
+  return text.replace(/^(?:(?:if|then|time|exec|sudo|!) )+/, "");
+}
 
 type Segment = { text: string; op: "" | "&&" | "||" | ";" | "|" };
 
@@ -277,39 +289,44 @@ for (const file of files) {
         totalToolCalls += 1;
         const name = String(part.name ?? "unknown");
         inc(toolCounts, name);
-        if (name.startsWith("wt_")) hadWt = true;
+        // Verify: assume success now (so a later commit in this turn counts as verified); a failed
+        // result puts the edits back to unverified below.
+        const markVerify = () => {
+          dirty = false;
+          if (part.id) pendingVerifyIds.add(String(part.id));
+          else everVerified = true;
+        };
+        const markCommit = (unverified: boolean) => {
+          gates.commits += 1;
+          if (unverified) gates.commitsWithUnverifiedEdits += 1;
+          if (!reviewSeen) gates.commitsBeforeAnyReview += 1;
+        };
+        const markPrSubmit = () => {
+          gates.prSubmits += 1;
+          prPending = true;
+        };
+        // An accord tool, called natively (old pi sessions) or as `accord-tools run <tool>` in bash.
+        const accordTool = (tool: string, unverifiedCommit: boolean) => {
+          if (tool.startsWith("wt_")) hadWt = true;
+          if (tool === "repo_verify") markVerify();
+          if (REVIEW_TOOLS.has(tool)) reviewSeen = true;
+          if (tool === "git_commit_execute") markCommit(unverifiedCommit);
+          if (tool === "gh_pr_submit") markPrSubmit();
+          if (tool === "gh_ci_context") prPending = false;
+        };
         if (name === "subagent") hadSubagent = true;
         if (name.startsWith("dev_")) hadDev = true;
         if (name === "edit" || name === "write") {
           dirty = true;
           sawEdit = true;
         }
-        if (name === "repo_verify") {
-          // Assume success now (so a later commit in this turn counts as verified); a failed result
-          // puts the edits back to unverified below.
-          dirty = false;
-          if (part.id) pendingVerifyIds.add(String(part.id));
-          else everVerified = true;
-        }
         if (
-          name === "git_review_context" ||
-          name === "git_review_tasks" ||
-          name === "pr_review_context" ||
-          (name === "subagent" &&
-            /review-(code|security|test)/.test(JSON.stringify(part.arguments)))
+          name === "subagent" &&
+          /review-(code|security|test)/.test(JSON.stringify(part.arguments))
         ) {
           reviewSeen = true;
         }
-        if (name === "git_commit_execute") {
-          gates.commits += 1;
-          if (dirty) gates.commitsWithUnverifiedEdits += 1;
-          if (!reviewSeen) gates.commitsBeforeAnyReview += 1;
-        }
-        if (name === "gh_pr_submit") {
-          gates.prSubmits += 1;
-          prPending = true;
-        }
-        if (name === "gh_ci_context") prPending = false;
+        accordTool(name, dirty);
         if (name === "read") {
           const readPath = String(part.arguments?.path ?? "");
           for (const skill of NEW_SKILLS) {
@@ -320,34 +337,29 @@ for (const file of files) {
           const command = String(part.arguments.command).trim();
           let previousWasVerify = false;
           for (const segment of shellSegments(command)) {
-            const isVerify = VERIFY_COMMAND.test(segment.text);
-            if (isVerify) {
-              dirty = false;
-              if (part.id) pendingVerifyIds.add(String(part.id));
-              else everVerified = true;
-            }
+            const text = stripShellPrefix(segment.text);
+            const cliTool = ACCORD_TOOLS_RUN.exec(text)?.[1];
+            if (cliTool) inc(toolCounts, cliTool);
+            const isVerify = VERIFY_COMMAND.test(text) || cliTool === "repo_verify";
             // `verify || git commit` runs the commit only when the verify failed, so that commit
             // is unverified. (`dirty` itself is not changed: `verify || exit 1; git commit` is fine.)
             const commitAfterFailedVerify = previousWasVerify && segment.op === "||";
             previousWasVerify = isVerify;
-            if (COMMIT_COMMAND.test(segment.text)) {
-              gates.commits += 1;
-              if (dirty || commitAfterFailedVerify) gates.commitsWithUnverifiedEdits += 1;
-              if (!reviewSeen) gates.commitsBeforeAnyReview += 1;
-            }
-            if (PR_COMMAND.test(segment.text)) {
-              gates.prSubmits += 1;
-              prPending = true;
-            }
-            if (CI_COMMAND.test(segment.text)) prPending = false;
+            if (cliTool) accordTool(cliTool, dirty || commitAfterFailedVerify);
+            else if (isVerify) markVerify();
+            if (COMMIT_COMMAND.test(text)) markCommit(dirty || commitAfterFailedVerify);
+            if (PR_COMMAND.test(text)) markPrSubmit();
+            if (CI_COMMAND.test(text)) prPending = false;
+            if (WORKTREE_ADD.test(text)) hadWt = true;
           }
           for (const segment of shellSegments(command)) {
             // Anchored to the start of a segment, like the gates: `rg 'green.sh check'` or
             // `cat wt-guard.sh` only mention the scripts. The script path may be any prefix.
             // Drop shell constructs and interpreters in front of the script name.
-            const text = segment.text
-              .replace(/^(?:(?:if|then|time|exec|sudo|!) )+/, "")
-              .replace(/^(?:(?:bash|sh|python3?) (?:-\S+ )*)/, "");
+            const text = stripShellPrefix(segment.text).replace(
+              /^(?:(?:bash|sh|python3?) (?:-\S+ )*)/,
+              "",
+            );
             if (/^\S*green\.sh mark review\b/.test(text)) adoption.reviewMark += 1;
             else if (/^\S*green\.sh mark\b/.test(text)) adoption.greenMark += 1;
             if (/^\S*green\.sh check\b/.test(text)) adoption.greenCheck += 1;
@@ -428,7 +440,7 @@ const report = {
       ? "Commits with edits since the last verify — use the verify skill; commit gates on green.sh check"
       : null,
     gates.prSubmits > 0 && gates.sessionsWithPrNoCiCheck > 0
-      ? "PRs without a CI check afterwards — pr skill reports gh_ci_context after every submit"
+      ? "PRs without a CI check afterwards — the pr skill runs `accord-tools run gh_ci_context` after every submit"
       : null,
     (toolCounts.bash ?? 0) > 500 && (toolErrors.bash ?? 0) / (toolCounts.bash ?? 1) > 0.12
       ? "High bash error rate — triage failed rg/cd/gh (pi.dev prefers rg in bash; do not push read/grep tool over rg)"
@@ -437,19 +449,19 @@ const report = {
       ? "Dedicated grep tool used alongside heavy rg — prefer bash rg per pi.dev"
       : null,
     (toolCounts.bash ?? 0) > 500 && (toolCounts.repo_verify ?? 0) < 5
-      ? "Many bash runs, few repo_verify — use /verify skill"
+      ? "Many bash runs, few repo_verify — use the verify skill (`accord-tools run repo_verify`)"
       : null,
     sessionsWithWt < files.length * 0.05
-      ? "Low wt_* usage — use /worktree + git_worktree_resolve"
+      ? "Few worktrees — use the worktree skill (`git worktree add`, `accord-tools run git_worktree_resolve`)"
       : null,
     (toolCounts.bash ?? 0) > 200 && cdPrefixBash / (toolCounts.bash ?? 1) > 0.3
-      ? "Most bash calls start with `cd <dir> &&` — prefer absolute paths, git -C, bun --cwd, or wt_exec"
+      ? "Most bash calls start with `cd <dir> &&` — prefer absolute paths, git -C, bun --cwd, or make -C"
       : null,
     longSessions.length > 5
       ? `${longSessions.length} sessions over 200 turns — compact or start a fresh session per phase`
       : null,
     (bashPrefixes["gh run"] ?? 0) + (bashPrefixes["gh pr checks"] ?? 0) > 10
-      ? "Repeated gh CI commands — use gh_ci_context + /ci-debug"
+      ? "Repeated gh CI commands — use the ci-debug skill (`accord-tools run gh_ci_context`)"
       : null,
   ].filter(Boolean),
 };

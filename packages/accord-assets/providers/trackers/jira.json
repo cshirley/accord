@@ -3,12 +3,8 @@
   "name": "jira",
   "kind": "tracker",
   "label": "Jira",
-  "mcpTools": [
-    "mcp__atlassian__getJiraIssue",
-    "mcp__claude_ai_Atlassian__getJiraIssue",
-    "atlassian-getJiraIssue"
-  ],
-  "cliFallback": null,
+  "mcpTools": ["mcp__atlassian__getJiraIssue", "mcp__claude_ai_Atlassian__getJiraIssue"],
+  "cliFallback": "accord-tools",
   "envFallback": null,
   "promptFile": "jira.md"
 }

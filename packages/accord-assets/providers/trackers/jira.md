@@ -2,7 +2,12 @@
 
 ## Fetch instructions
 
-Use `atlassian-getJiraIssue` (pi-integrations), or the Atlassian MCP `getJiraIssue` tool (`mcp__atlassian__getJiraIssue`, `mcp__claude_ai_Atlassian__getJiraIssue`, or `mcp_pi-agent_atlassian-getJiraIssue` in Cursor). Pass `cloudId`: `babylonpartners.atlassian.net` and `issueIdOrKey` / `issueKey` for the work item id.
+Run the `accord-tools` CLI and keep its output in files; output is `{ ok, text, details }`, read `.details` with `jq`:
+
+- `accord-tools run atlassian-getJiraIssue --json-input '{"issueKey":"<work_item_id>"}'` — summary, status, priority, type, description (plain text) and comments.
+- `accord-tools run atlassian-getJiraIssueFields --json-input '{"issueKey":"<work_item_id>","fields":["labels","parent","issuelinks"]}'` — the fields `getJiraIssue` does not return; each has `raw` (Jira JSON) and `value` (flattened text).
+
+If `ok` is false (Jira not configured), use an Atlassian MCP `getJiraIssue` tool when the harness has one (`mcp__atlassian__getJiraIssue`, `mcp__claude_ai_Atlassian__getJiraIssue`) with `cloudId`: `babylonpartners.atlassian.net` and `issueIdOrKey`: the work item id.
 
 ### Fields to capture
 
@@ -19,7 +24,7 @@ Use `atlassian-getJiraIssue` (pi-integrations), or the Atlassian MCP `getJiraIss
 
 ### Fallback
 
-If the MCP call fails or no ticket exists, return:
+If both routes fail or no ticket exists, return:
 
 ```json
 { "status": "done", "context": "No ticket found for <work_item_id>. Proceeding with user-provided description only." }

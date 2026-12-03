@@ -7,18 +7,17 @@ description: Stage all changes and commit with a detailed message. Use when aske
 
 ## Invocation
 
-Commit flow uses **Pi tools from `pi-git`**, not shell git and not `accord-mcp` (`dev_*` only).
+Commit flow uses two accord tools, run through the `accord-tools` CLI with the shell in the commit's worktree root. Use them instead of ad-hoc `git add` / `git commit`: they exclude secrets and gather everything in one call.
 
-| Step | Tool name (exact) |
-|------|-------------------|
-| Gather context | `git_commit_context` |
-| Stage + commit | `git_commit_execute` |
+| Step | Command |
+|------|---------|
+| Gather context | `accord-tools run git_commit_context > <scratch>/ctx.json`, then read `.details` with `jq` |
+| Stage + commit | Write the message to `<scratch>/msg.txt` with your write tool, then `jq -n --rawfile m <scratch>/msg.txt --slurpfile c <scratch>/ctx.json '{files: $c[0].details.suggestedFiles, message: $m}' \| accord-tools run git_commit_execute --json-input -` |
 
-- **Pi TUI:** call those names from the agent tool list.
-- **Cursor + pi package:** same names, often bridged as `mcp_pi_git_commit_context` / `mcp_pi_git_commit_execute`. Names are not truncated (`t_commit_execute` is invalid).
-- **Do not** run `git add` / `git commit` in bash, and do not search MCP/bash to “find” these tools.
-- If a tool is **not active**, call `tool_search` first (progressive discovery), then use the exact tool name.
-- If they are missing, ask the user to run `bun run install:pi-skills` (harness-free) or `pi install` **pi-git** from this monorepo.
+- `accord-tools run` prints `{ ok, text, details }`. If `ok` is false, report `text` and stop.
+- Keep CLI output in files and read it with `jq`; zsh `echo "$VAR"` expands the `\n` inside the JSON and breaks it.
+- When the staging set differs from `suggestedFiles` (the user narrowed scope), build `files` explicitly instead of reading it from `ctx.json`.
+- `accord-tools describe <tool>` lists a tool's params. If `accord-tools` is not on `PATH`, ask the user to run `bun run install:shim` in the accord repo.
 
 ## Format
 
@@ -45,7 +44,7 @@ Verification: (only when the gate was skipped — reason)
    - Exit 4 (fingerprint failed) or 64 (usage error): stop, show stderr, do not proceed; skip only with the user's explicit approval.
    - Exit 3 (not a git repo): the gate does not apply. Confirm with `git rev-parse --show-toplevel` in the intended directory; if that succeeds the directory is wrong, so fix it instead of skipping.
    - **Skip only** when the user explicitly says so (docs-only change, WIP checkpoint, verify not applicable). Put the reason in the commit body under `Verification:`.
-1. Call `git_commit_context` — gathers status, diff, log, branch, secrets, artifacts, ticket in one call
+1. Run `git_commit_context` — gathers status, diff, log, branch, secrets, artifacts, ticket in one call
 2. Review response:
    - **secretWarnings** non-empty → warn user
    - **ticket** null → ask user for ticket ID
@@ -58,7 +57,7 @@ Verification: (only when the gate was skipped — reason)
 4. Decide whether to confirm:
    - **Auto-commit** (show the message, do not wait) when `secretWarnings` is empty, `ticket` is known, and the user asked to commit ("commit", "/skill:commit").
    - **Wait for confirmation** only when `secretWarnings` is non-empty, `ticket` is null, files outside the user's stated scope are staged, or the user said "ask first" / "draft".
-5. Call `git_commit_execute` with **suggestedFiles** and **message**
+5. Run `git_commit_execute` with **suggestedFiles** and **message**
 6. Confirm success from response
 
 ## Rules
@@ -89,6 +88,6 @@ Test areas:
 - Anonymous preview returns correct line items per phase
 - Authenticated preview path unchanged (regression)
 - Error handling when pricing plan has no phase items
-
-Co-Authored-By: pi.dev (claude-sonnet-4/anthropic)
 ```
+
+The harness may require an attribution trailer (some give one in their system context). Append that line as given; do not invent one.

@@ -9,15 +9,16 @@ Run **`verification_commands`** from `AGENTS.md` without hand-rolled `cd` + `yar
 
 ## Invocation
 
-| Step | Tool |
-|------|------|
-| Load harness | `repo_harness_context` |
-| Resolve ticket worktree (optional) | `git_worktree_resolve` |
-| Execute | `repo_verify` |
+Tools run through the `accord-tools` CLI. Output is `{ ok, text, details }`; if `ok` is false, report `text` and stop. Keep output in files and read `.details` with `jq`.
 
-- **Do not** guess test commands when a Dev Harness block exists — call `repo_harness_context` first.
-- **Do not** `cd` into `.worktrees/...` in bash when `git_worktree_resolve` + `repo_verify` worktree param works.
-- **Pi TUI / Cursor:** bridged names may be `mcp_pi_repo_verify`, etc.
+| Step | Command |
+|------|---------|
+| Load harness | `accord-tools run repo_harness_context --cwd '<repo>'` |
+| Resolve ticket worktree (optional) | `accord-tools run git_worktree_resolve --json-input '{"query":"<ticket>"}' --cwd '<repo>'` → `.details.match.path` |
+| Execute | `accord-tools run repo_verify --json-input '{"worktree":"<ticket>","filter":"<kind>"}' --cwd '<repo>'` (omit keys you do not need) |
+
+- **Do not** guess test commands when a Dev Harness block exists — run `repo_harness_context` first.
+- **Do not** `cd` into `.worktrees/...` in bash when `git_worktree_resolve` + the `repo_verify` `worktree` param works.
 
 ## Process
 
@@ -53,7 +54,7 @@ Run **`verification_commands`** from `AGENTS.md` without hand-rolled `cd` + `yar
 - `green.sh <mark|check|show> review` uses a separate marker (`last-review`), written by the `review` skill and read by `pr`. Review marks require `--source` (`local|branch`) and `--critical` (0–999999) and may record `--accepted '<reason>'` (single quotes; write an embedded `'` as `'\''`; never double quotes, where `$(…)` runs); `check review` fails on open Critical findings (unless accepted) and on a `local`-source review while commits are ahead of `origin/HEAD`. `green.sh fingerprint` prints the current tree hash for `mark review --tree`.
 - `commit` and `pr` skills **must** call `check` before committing or opening a PR.
   Skipping needs an explicit reason from the user.
-- Host-neutral: the script needs only `git` and `bash`. Without pi tools, run the
+- Host-neutral: the script needs only `git` and `bash`. Without `accord-tools`, run the
   `verification_commands` from `AGENTS.md ## Dev Harness` yourself, then `mark`.
 
 ## Rules

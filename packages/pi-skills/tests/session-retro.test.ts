@@ -288,6 +288,68 @@ describe("session-retro gates", () => {
     },
   );
 
+  test("accord-tools run calls in bash count like the native tools", () => {
+    session("2026-10-05T10-00-00-000Z_cli.jsonl", [
+      { tool: "edit" },
+      bash("accord-tools run git_commit_execute --json-input -"),
+      { tool: "edit" },
+      bash('accord-tools run repo_verify --json-input \'{"filter":"jest"}\''),
+      bash("accord-tools run git_review_context > /tmp/ctx.json"),
+      bash(
+        "jq -n --rawfile m msg.txt '{message: $m}' | accord-tools run git_commit_execute --json-input -",
+      ),
+      bash("jq -n --arg t x '{title: $t}' | accord-tools run gh_pr_submit --json-input -"),
+    ]);
+    const { gates } = retro(root);
+    expect(gates.commits).toBe(2);
+    // First commit had an unverified edit; second followed the CLI verify.
+    expect(gates.commitsWithUnverifiedEdits).toBe(1);
+    expect(gates.commitsBeforeAnyReview).toBe(1);
+    expect(gates.sessionsEditedNeverVerified).toBe(0);
+    expect(gates.prSubmits).toBe(1);
+    expect(gates.sessionsWithPrNoCiCheck).toBe(1);
+  });
+
+  test("CLI CI check clears a pending PR; a failed CLI verify leaves edits unverified", () => {
+    session("2026-10-05T11-00-00-000Z_ci.jsonl", [
+      { tool: "edit" },
+      bash("accord-tools run repo_verify", "v1"),
+      { result: "v1", error: true },
+      bash("accord-tools run git_commit_execute --json-input -"),
+      bash("accord-tools run gh_pr_submit"),
+      bash("accord-tools run gh_ci_context > ci.json"),
+    ]);
+    const { gates } = retro(root);
+    expect(gates.commits).toBe(1);
+    expect(gates.commitsWithUnverifiedEdits).toBe(1);
+    expect(gates.sessionsEditedNeverVerified).toBe(1);
+    expect(gates.prSubmits).toBe(1);
+    expect(gates.sessionsWithPrNoCiCheck).toBe(0);
+  });
+
+  test("a command that only mentions accord-tools run is not counted", () => {
+    session("2026-10-05T12-00-00-000Z_mention.jsonl", [
+      { tool: "edit" },
+      bash("rg 'accord-tools run repo_verify' skills"),
+      bash('echo "accord-tools run git_commit_execute"'),
+      bash("git commit -m x"),
+    ]);
+    const { gates } = retro(root);
+    expect(gates.commits).toBe(1);
+    expect(gates.commitsWithUnverifiedEdits).toBe(1);
+    expect(gates.sessionsEditedNeverVerified).toBe(1);
+  });
+
+  test("git worktree add counts as worktree use, like the old wt_* tools", () => {
+    session("2026-10-05T13-00-00-000Z_wt.jsonl", [
+      bash("git -C /repo worktree add /repo/.worktrees/x -b wt/x"),
+    ]);
+    session("2026-10-05T14-00-00-000Z_wt-native.jsonl", [{ tool: "wt_create" }]);
+    session("2026-10-05T15-00-00-000Z_none.jsonl", [bash("rg 'git worktree add' docs")]);
+    const report = retro(root) as Report & { sessionsWithWt: number };
+    expect(report.sessionsWithWt).toBe(2);
+  });
+
   test("rework signals in user prompts are counted", () => {
     session("2026-10-06T10-00-00-000Z_g.jsonl", [
       { user: "that is wrong, revert it" },

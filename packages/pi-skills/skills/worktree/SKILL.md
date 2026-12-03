@@ -7,35 +7,36 @@ description: Create, list, run commands in, or resolve git worktrees for paralle
 
 Two patterns in this environment:
 
-1. **pi-git managed** — `.worktrees/<name>` with branch `wt/<name>` (`wt_*` tools, `/wt` command).
-2. **Ticket worktrees** — existing trees under `.worktrees/STEP-*` (or similar) created outside pi-git.
+1. **Managed** — `.worktrees/<name>` with branch `wt/<name>`, created by this skill.
+2. **Ticket worktrees** — existing trees under `.worktrees/STEP-*` (or similar) created some other way.
 
-## Tools
+## Commands
 
-- If a tool is **not active**, call `tool_search` first (progressive discovery), then use the exact tool name.
+Plain git, with paths passed as arguments (`git -C`, `bun --cwd`, `make -C`) instead of `cd`. **Single-quote every value you substitute.** `git_worktree_resolve` and `repo_verify` run through the `accord-tools` CLI (output `{ ok, text, details }`; if `ok` is false, report `text` and stop).
 
-| Goal | Tool |
-|------|------|
-| Create pi-git worktree | `wt_create` |
-| List managed worktrees | `wt_list` |
-| Status / merge / remove | `wt_status`, `wt_merge`, `wt_remove` |
-| Run command in managed tree | `wt_exec` |
-| Push + PR from managed tree | `wt_pr` |
-| Find any worktree by ticket/path | `git_worktree_resolve` |
-| Run verify in resolved tree | `repo_verify` with `worktree` param |
+| Goal | Command |
+|------|---------|
+| Create managed worktree | `git -C '<repo>' worktree add '<repo>/.worktrees/<name>' -b 'wt/<name>'` |
+| List worktrees | `git -C '<repo>' worktree list --porcelain` |
+| Status | `git -C '<worktree>' status --short --branch` |
+| Run a command in a tree | Pass the worktree as an argument (`git -C`, `bun --cwd`, `make -C`), or `(cd '<worktree>' && <cmd>)` when the tool has no such flag |
+| Push + PR from a tree | `pr` skill, shell in the worktree |
+| Remove | Ask the user first. `git -C '<repo>' worktree remove '<worktree>'` (never `--force` without approval) |
+| Find any worktree by ticket/path | `accord-tools run git_worktree_resolve --json-input '{"query":"<ticket>"}' --cwd '<repo>'` → `.details.match.path` |
+| Run verify in resolved tree | `verify` skill (`repo_verify` with `worktree`) |
 
 ## Process
 
 **New parallel task (greenfield):**
 
-1. `wt_create` with short name (e.g. `step-12748`).
-2. `wt_exec` for install/test, or set subagent `cwd` to the worktree path from `wt_list`.
-3. `wt_pr` when ready.
+1. Create the managed worktree with a short name (e.g. `step-12748`).
+2. Install and test with the worktree passed as an argument, or give subagents the worktree path.
+3. Open the PR with the `pr` skill when ready.
 
 **Existing ticket worktree:**
 
 1. `git_worktree_resolve` with ticket id.
-2. Use returned `path` as session cwd, or `wt_exec` / `repo_verify` with `worktree` — **avoid** long `cd` chains in bash.
+2. Use the returned `path` for every command, or `repo_verify` with `worktree` — **avoid** long `cd` chains in bash.
 
 ## Pin the worktree (do this before the first edit)
 
@@ -55,16 +56,16 @@ Worktree: <absolute path>   Branch: <branch>   Ticket: <id or none>
 4. Before each batch of edits, writes or commands that take paths, check them:
    `scripts/wt-guard.sh inside '<pinned-root>' '<path>'...` — exit 1 lists the offenders. Do not edit
    them. Tell the user, and either switch the pin (with their confirmation) or fix the path.
-5. Subagent tasks: pass the pinned path as `cwd` and name it in the brief.
+5. Subagent tasks: spawn with your harness's subagent tool and put `Work in <pinned path>. Use absolute paths under it.` on the first line of the prompt.
 6. Re-state the pin after context compaction or when switching tickets.
 
 The pin is per task. A second ticket gets its own worktree; never reuse one for another ticket.
-Host-neutral: the script needs only `git` and `bash`; `git_worktree_resolve` and `wt_*` are optional.
+Host-neutral: the script needs only `git` and `bash`; `git_worktree_resolve` is optional.
 
 ## Rules
 
 - All edits, tests and git commands for a ticket target its pinned worktree. Never fall back to the main checkout without telling the user.
-- When `wt_remove` or `work remove` fails, report the exact error and `wt_status` output. Do not retry blindly or delete the directory by hand.
-- Do not delete worktrees (`wt_remove`) without user confirmation if dirty.
-- `wt_merge` only when user wants land + cleanup.
+- When `git worktree remove` or `work remove` fails, report the exact error and `git -C '<worktree>' status --short --branch` output. Do not retry blindly or delete the directory by hand.
+- Do not delete worktrees without user confirmation if dirty.
+- Merge a worktree branch only when the user wants land + cleanup.
 - For specced multi-phase delivery with `/dev`, install the full ACCORD package separately; this skill does not require it.

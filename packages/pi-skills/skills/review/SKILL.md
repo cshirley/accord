@@ -8,35 +8,36 @@ disable-model-invocation: true
 
 General-purpose diff review using `review-*` subagents. No `/dev` workflow — point at local changes and get a merged findings report.
 
-**Contract:** Task briefs and synthesis match `@clive.shirley/accord-core/review/standalone.js` (`buildStandaloneReviewTasks`, `synthesizeStandaloneReviewReport`). Pi may **overlap** test execution with `review-code` / `review-security` (two `subagent` waves when `has_test_files`); `accord review` CLI still runs tests before all agents in one parallel batch.
+**Contract:** Task briefs and synthesis match `@clive.shirley/accord-core/review/standalone.js` (`buildStandaloneReviewTasks`, `synthesizeStandaloneReviewReport`). This skill may **overlap** test execution with `review-code` / `review-security` (two subagent waves when `has_test_files`); `accord review` CLI still runs tests before all agents in one parallel batch.
 
 | Surface | Execution |
 | --- | --- |
-| `/review` (this skill) | `git_review_context` → (optional) tests ∥ code+security `subagent` → `review-test` `subagent` → synthesise |
-| `accord review` (CLI only) | For terminals/CI — **not** this skill; do not spawn from Pi/Cursor review |
+| `/review` (this skill) | `git_review_context` → (optional) tests ∥ code+security subagents → `review-test` subagent → synthesise |
+| `accord review` (CLI only) | For terminals/CI — **not** this skill; do not spawn it from an agent review |
 
-## Forbidden (Pi / Cursor `/review`)
+## Forbidden
 
 - **Never** run `accord review`, `bun run accord review`, or `bun packages/accord-cli/... review` — that is a separate CLI entry, not the skill.
-- **Never** use `accord review --harness pi` as a shortcut; it nests another harness instead of calling `subagent` once.
-- **Never** inline the full diff in task strings or shell one-liners that import `accord-core` to spawn agents; use `git_review_tasks` + `subagent`.
+- **Never** use `accord review --harness <name>` as a shortcut; it nests another harness instead of spawning the reviewers directly.
+- **Never** inline the full diff in task strings or shell one-liners that import `accord-core` to spawn agents; use `git_review_tasks` + subagents.
 
 ## Invocation
 
-- If a tool is **not active**, call `tool_search` first (progressive discovery), then use the exact tool name.
-Standalone review uses **`pi-git`** for diff + task briefs and **`pi-subagent`** for reviewers — not shell `git diff`, not `accord-mcp` (`dev_*` only), not **`accord review`**.
+Standalone review uses two accord tools for diff + task briefs, run through the `accord-tools` CLI, and your harness's subagent tool for reviewers — not ad-hoc `git diff`, not **`accord review`**.
 
-| Step | Tool name (exact) |
-|------|-------------------|
-| Diff ladder + temp file | `git_review_context` |
-| Build `tasks[]` for reviewers | `git_review_tasks` |
-| Run reviewers | `subagent` — one call when no test files; **two** calls when `has_test_files` (see Step 2) |
+| Step | Command |
+|------|---------|
+| Diff ladder + temp file | `accord-tools run git_review_context --cwd '<checkout>' > <scratch>/ctx.json`, then read `.details` |
+| Build `tasks[]` for reviewers | Write the params as JSON to `<scratch>/tasks-in.json`, then `accord-tools run git_review_tasks --json-input - --cwd '<repo_root>' < <scratch>/tasks-in.json`; tasks are in `.details.tasks` |
+| Run reviewers | One subagent per task, all tasks of a wave started together: agent = task `agent`, prompt = task `task` unchanged. Wait for every result of a wave before the next step. One wave when no test files; **two** when `has_test_files` (see Step 2) |
 
-- **Pi TUI:** call those names from the agent tool list.
-- **Cursor + pi package:** bridged names are often `mcp_pi_git_review_context`, `mcp_pi_git_review_tasks`, `mcp_pi_subagent` (or similar). Names are not truncated.
+- `accord-tools run` prints `{ ok, text, details }`. If `ok` is false, report `text` and stop.
+- Keep CLI output in files and read it with `jq`. Do not pass it through `echo "$VAR"`: zsh `echo` expands the `\n` inside the JSON and breaks it.
+- `git_review_tasks` params: `diff_path`, `source` (use `details.normalized_source`), `file_list`, `local_layers` when present, and `test_output` in wave 2 only.
 - **Do not** paste the full diff into subagent briefs; reviewers read `details.diff_path` from `git_review_context`.
-- **First step:** these tools are deferred — call `tool_search` (query `review subagent`) to load `git_review_context`, `git_review_tasks`, `subagent` before anything else.
-- **Do not** search MCP/bash to “find” these tools beyond that. If missing, ask the user to run `bash scripts/install-pi-skills.sh` from the accord monorepo (or `pi install` **pi-git** + **pi-subagent** + **pi-skills**).
+- Reviewers are read-only. Subagents may start in the session directory: when `details.repo_root` is not the session directory, put `Repository root: <repo_root>. Use absolute paths under it.` on the first line of each prompt, then the task text.
+- Reviewer agents are `review-code`, `review-security`, `review-test` (installed by `accord-sync --apply` or `bash scripts/install-pi-skills.sh`). If one is unknown, ask the user to install it; do not substitute a general-purpose agent.
+- If `accord-tools` is not on `PATH`, ask the user to run `bun run install:shim` in the accord repo.
 
 ## When to use
 
@@ -51,13 +52,12 @@ Standalone review uses **`pi-git`** for diff + task briefs and **`pi-subagent`**
 
 | Situation | What to do |
 | --- | --- |
-| Ticket / `.worktrees/...` tree | `git_worktree_resolve` (same as **verify**) → use returned **`path`** as session **`cwd`** before `git_review_context`, **or** `cd` there once so Pi’s `cwd` matches the worktree |
-| pi-git managed tree | `wt_list` / `wt_exec` for shell; for `/review`, set session **`cwd`** to the worktree path (see **worktree** skill) |
+| Ticket / `.worktrees/...` tree | `git_worktree_resolve` (same as **verify**) → pass the returned **`path`** as `--cwd` to `git_review_context` (see **worktree** skill) |
 | Wrong tree reviewed | User edited files in worktree A but agent `cwd` is main checkout → ladder reflects **wrong** repo state. Fix `cwd`, re-run Step 1 |
 
 ## Step 1 — Gather review context
 
-Call **`git_review_context`** (no parameters) from the intended checkout **`cwd`** (see above). It runs the same ladder as `gatherStandaloneReviewDiff`:
+Run **`git_review_context`** (no parameters) with `--cwd` set to the intended checkout (see above). It runs the same ladder as `gatherStandaloneReviewDiff`:
 
 1. **Local** — merged `git diff --cached` + `git diff` (staged **and** unstaged vs `HEAD`)
 2. **Else branch** — `git diff origin/HEAD...HEAD` (commits on current branch not on `origin/HEAD`)
@@ -89,7 +89,7 @@ From `details`:
 
 **Tests (wave 1A):** run `test_command` with **`cwd` = `details.repo_root`**.
 
-**Subagent:** spawn with **`cwd` = `details.repo_root`**.
+**Subagents:** work in **`details.repo_root`** (name it on the first line of the prompt).
 
 When the review finishes (success or failure), delete `details.temp_dir` (e.g. `rm -rf`).
 
@@ -97,12 +97,12 @@ When the review finishes (success or failure), delete `details.temp_dir` (e.g. `
 
 Briefs are standalone (no spec/plan). Reviewers read `diff_path` on disk — never paste the diff into the task string.
 
-Do **not** use the Cursor `Task` tool. Filter `git_review_tasks` output by `agent` name — never spawn `review-test` before test output exists.
+Spawn reviewers as in [Invocation](#invocation). Filter `git_review_tasks` output by `agent` name — never spawn `review-test` before test output exists.
 
 ### When `has_test_files` is false
 
-1. Call **`git_review_tasks`** with `diff_path`, `source`, `file_list` (omit `test_output`).
-2. Call **`subagent` once** with `{ tasks: details.tasks }` (`review-code`, `review-security` only).
+1. Run **`git_review_tasks`** with `diff_path`, `source`, `file_list` (omit `test_output`).
+2. Spawn one subagent per task in `details.tasks` (`review-code`, `review-security` only), all together.
 
 ### When `has_test_files` is true — wave 1 (parallel)
 
@@ -114,15 +114,15 @@ Run **both** branches; await **both** before wave 2.
 2. If missing, set `{test_output}` to `"(not run)"` and note in synthesis (still run wave 2 so `review-test` can flag the gap).
 3. Else run the command; capture stdout/stderr; truncate to the last **64 KiB** if larger (same cap as `truncateStandaloneTestOutput` in accord-core).
 
-**B — Code + security (subagent, `cwd` = `details.repo_root`)**
+**B — Code + security (subagents, in `details.repo_root`)**
 
-1. Call **`git_review_tasks`** with `diff_path`, `source`, `file_list` — **omit** `test_output`.
-2. Call **`subagent` once** with `{ tasks }` where each task’s `agent` is `review-code` or `review-security` only (drop `review-test` from the tool response).
+1. Run **`git_review_tasks`** with `diff_path`, `source`, `file_list` — **omit** `test_output`.
+2. Spawn one subagent per task whose `agent` is `review-code` or `review-security` (drop `review-test` from the tool response), all together.
 
 ### When `has_test_files` is true — wave 2
 
-1. Call **`git_review_tasks`** again with the same paths plus `{test_output}` from branch **A**.
-2. Call **`subagent` once** with only the task whose `agent` is `review-test`.
+1. Run **`git_review_tasks`** again with the same paths plus `{test_output}` from branch **A**.
+2. Spawn one subagent for the task whose `agent` is `review-test`.
 
 Collect return packets from **all** subagent calls for Step 3.
 
@@ -132,11 +132,11 @@ Collect return packets from **all** subagent calls for Step 3.
 | `review-security` | 1 (or only wave when no test files) |
 | `review-test` | 2 only when `has_test_files` |
 
-Agents resolve by name (`review-code`, `review-security`, `review-test`) under `~/.config/pi/agent/agents/accord/`. Install without the harness: `bun packages/pi-skills/scripts/install-review-agents.ts --force` (or `bash scripts/install-pi-skills.sh`).
+Agents resolve by name (`review-code`, `review-security`, `review-test`) from the harness's agent directory (`accord-sync --apply` installs them for each harness). Install without the harness: `bun packages/pi-skills/scripts/install-review-agents.ts --force` (or `bash scripts/install-pi-skills.sh`).
 
 ## Step 3 — Synthesise
 
-Parse each agent's return packet: last fenced `json` block in subagent output (same shape as `parseStandaloneReviewAgentResult` in accord-core). On CLI, `parsedReturn` may already be structured. Map each `findings[]` entry to:
+Parse each agent's return packet: last fenced `json` block in the subagent's final text (same shape as `parseStandaloneReviewAgentResult` in accord-core). On CLI, `parsedReturn` may already be structured. Agents sometimes return the packet as bare JSON with no fence; then use the last top-level JSON object that has a `verdict` or `status` key (the same fallback as `extractReturnPacket`). A subagent call that errors, or a result with no packet either way, is an agent failure. Map each `findings[]` entry to:
 
 - **message** ← `message`, else `issue`, else `summary`
 - **file** / **line** when present

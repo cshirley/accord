@@ -13,7 +13,7 @@ disable-model-invocation: true
 This file in `@clive.shirley/pi-skills` is the source of truth at
 `packages/pi-skills/skills/crq-notify/SKILL.md`.
 
-Deterministic work lives in **pi-integrations** tools — do not re-implement Jira
+Deterministic work lives in accord integration tools — do not re-implement Jira
 link extraction, status logic, channel resolution, or Slack delivery in ad hoc
 HTTP or shell. This skill sequences tools, applies the emoji and mention rules
 below, and sends one message per CRQ.
@@ -39,20 +39,26 @@ This skill must not:
 - run raw Jira field-ID guessing or duplicate logic already implemented in
   `atlassian-getCrqLinkedIssues`.
 
-Requires **pi-integrations** (install via
-`bash scripts/install-pi-skills.sh --integrations` from the accord monorepo).
+Requires the `accord-tools` CLI with Jira and Slack configured (`accord-tools run native_preflight_check`
+checks both). If `accord-tools` is not on `PATH`, ask the user to run `bun run install:shim` in the
+accord monorepo.
 
 ## Invocation
 
-| Step | Tool |
-| ---- | ---- |
-| CRQ header + linked changes | `atlassian-getCrqLinkedIssues` |
-| PR number, title, labels, URL | GitHub PR tools (e.g. `github_search_issues`, `github_get_pull_request`) |
-| Assignee → Slack user ID | `slack-lookupUser` |
-| Deliver message | `slack-sendMessage` |
-| Optional extra CRQ fields | `atlassian-getJiraIssueFields` |
+Accord tools run through the `accord-tools` CLI; GitHub lookups use `gh`. Output is
+`{ ok, text, details }`; if `ok` is false, report `text` and stop. Keep output in files and read
+`.details` with `jq` (zsh `echo "$VAR"` breaks the JSON).
 
-Run independent GitHub and Slack lookups in parallel where the host allows.
+| Step | Command |
+| ---- | ------- |
+| CRQ header + linked changes | `accord-tools run atlassian-getCrqLinkedIssues --json-input '{"crqKey":"<KEY>"}' > <scratch>/crq.json` |
+| PR number, title, labels, URL | `gh pr list --repo '<repo>' --state all --search '<KEY> in:title' --json number,title,url,labels,mergedAt` |
+| Assignee → Slack user ID | `accord-tools run slack-lookupUser --json-input '{"query":"<name or email>"}'` |
+| Deliver message | Write the text to `<scratch>/msg.txt` with your write tool, then `jq -n --arg t '<target>' --rawfile m <scratch>/msg.txt '{target: $t, text: $m}' \| accord-tools run slack-sendMessage --json-input -` (add `threadTs` for a thread reply) |
+| Optional extra CRQ fields | `accord-tools run atlassian-getJiraIssueFields --json-input '{"issueKey":"<KEY>","fields":["<name>"]}'` |
+
+Run independent GitHub and Slack lookups in parallel where the host allows. Single-quote every
+value you substitute (write an embedded `'` as `'\''`).
 
 ## Required inputs
 
@@ -73,7 +79,7 @@ For multiple CRQs in one user message, loop the full flow once per key.
 
 ## Build the change list
 
-Call `atlassian-getCrqLinkedIssues` with the CRQ key. The tool returns the CRQ
+Run `atlassian-getCrqLinkedIssues` with the CRQ key. The tool returns the CRQ
 header (`key`, `summary`, `status`, `owner`, `rollbackPlan`, `service`, `repo`,
 `jiraUrl`) and `issues[]` (`key`, `summary`, `status`, `statusDone`, `issueType`,
 `assignee`, `assigneeEmail`).
@@ -90,13 +96,13 @@ CRQ description manually.
 
 For every issue in `issues`, find its PR **in the CRQ's `repo`**:
 
-```text
-github_search_issues  q: "repo:<repo> <KEY> in:title type:pr"
+```bash
+gh pr list --repo '<repo>' --state all --search '<KEY> in:title' --json number,title,url,labels,mergedAt
 ```
 
 From the matching PR (if several, prefer the most recently merged), capture:
 
-- `number` and `html_url` for `(#<number>)`;
+- `number` and `url` for `(#<number>)`;
 - `title` as the change description (strip a leading `[<KEY>] ` to avoid doubling);
 - `labels[].name` — note `release: no-verification-needed` and
   `release: requires-verification` when present.
@@ -190,7 +196,7 @@ ping; STEP-11618: Done, no verification → plain text.)
 
 ## Post to Slack
 
-Call `slack-sendMessage` with `{ target, text, threadTs? }`. Report the returned
+Run `slack-sendMessage` with `{ target, text, threadTs? }` (see **Invocation**). Report the returned
 permalink.
 
 If the send fails (private channel membership, unresolved user, etc.), surface

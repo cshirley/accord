@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Workflow Retro
 
-Offline analysis of Pi sessions under `~/.config/pi/agent/sessions`.
+Offline analysis of Pi sessions under `~/.config/pi/agent/sessions`. For Claude Code or opencode sessions, use the `session-retro` skill instead.
 
 ## Run
 
@@ -34,4 +34,4 @@ bun packages/pi-skills/scripts/session-retro.ts --since 2026-11-01   # pilot win
 
 - Read-only — never modify session files.
 - Summarize for the user; attach JSON only when they want raw data.
-- Suggest skills/tools from friction patterns (low `repo_verify`, low `wt_*`, repeated `gh run view`). **Do not** treat high bash+`rg` or bash:read ratio as bad — pi.dev prefers `rg` in bash over the grep/read search tools.
+- Suggest skills/tools from friction patterns (low `repo_verify` or `accord-tools run` use, few worktrees for parallel tickets, repeated `gh run view`). **Do not** treat high bash+`rg` or bash:read ratio as bad — pi.dev prefers `rg` in bash over the grep/read search tools.
