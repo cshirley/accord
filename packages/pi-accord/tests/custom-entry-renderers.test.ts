@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
-  registerWorktreeStateEntryRenderer,
-  renderWorktreeStateEntry,
-  WORKTREE_STATE_ENTRY_TYPE,
-} from "../../pi-git/src/worktree/entry-render.js";
-import {
   OUTPUT_LEVEL_ENTRY_TYPE,
   registerOutputLevelEntryRenderer,
   renderOutputLevelEntry,
@@ -70,35 +65,5 @@ describe("custom entry renderers", () => {
     const text = renderLines(renderOutputLevelEntry({ level: "full" }, mockTheme()));
     expect(text).toContain("thrift output");
     expect(text).toContain("level: full");
-  });
-
-  test("registerWorktreeStateEntryRenderer calls registerEntryRenderer", () => {
-    const types: string[] = [];
-    const pi = {
-      registerEntryRenderer: (customType: string) => types.push(customType),
-    } as unknown as ExtensionAPI;
-    registerWorktreeStateEntryRenderer(pi);
-    expect(types).toEqual([WORKTREE_STATE_ENTRY_TYPE]);
-  });
-
-  test("renderWorktreeStateEntry shows branch and path summary", () => {
-    const text = renderLines(
-      renderWorktreeStateEntry(
-        {
-          worktrees: {
-            feat: {
-              path: "/repo/.worktrees/feat",
-              branch: "wt/feat",
-              baseBranch: "main",
-              createdAt: "2026-01-01",
-            },
-          },
-        },
-        mockTheme(),
-      ),
-    );
-    expect(text).toContain("worktrees (1)");
-    expect(text).toContain("feat: wt/feat @ /repo/.worktrees/feat");
-    expect(text).toContain("base: main");
   });
 });

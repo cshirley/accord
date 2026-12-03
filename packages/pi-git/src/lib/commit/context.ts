@@ -2,7 +2,7 @@
  * git_commit_context — gather status, diff, artifacts, ticket hints
  */
 
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolProgress } from "../../framework.js";
 import { assembleSmartDiff } from "../diff.js";
 import {
   type ArtifactInfo,
@@ -152,7 +152,7 @@ export function formatCommitContext(d: {
 export async function runGitCommitContext(
   cwd: string,
   signal: AbortSignal | undefined,
-  onUpdate: ((partial: AgentToolResult<unknown>) => void) | undefined,
+  onUpdate: ToolProgress,
 ) {
   const root = await gitRoot(cwd, signal);
 

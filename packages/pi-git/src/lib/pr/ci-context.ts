@@ -2,7 +2,7 @@
  * gh_ci_context — PR merge/check state + failed workflow log excerpts.
  */
 
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolProgress } from "../../framework.js";
 import { extractTicket, gh, git, gitRoot, truncateLines } from "../git.js";
 
 export interface CheckRollupItem {
@@ -105,7 +105,7 @@ export function formatGhCiContext(d: GhCiContextData): string {
 export async function runGhCiContext(
   cwd: string,
   signal: AbortSignal | undefined,
-  onUpdate: ((partial: AgentToolResult<unknown>) => void) | undefined,
+  onUpdate: ToolProgress,
 ): Promise<GhCiContextData> {
   const root = await gitRoot(cwd, signal);
 

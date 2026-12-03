@@ -2,7 +2,7 @@
  * git_commit_execute — stage files and commit
  */
 
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolProgress } from "../../framework.js";
 import { git, gitRoot, validateCommitMessage, withTempFile } from "../git.js";
 
 export async function runGitCommitExecute(
@@ -10,7 +10,7 @@ export async function runGitCommitExecute(
   files: string[],
   message: string,
   signal: AbortSignal | undefined,
-  onUpdate: ((partial: AgentToolResult<unknown>) => void) | undefined,
+  onUpdate: ToolProgress,
 ) {
   const root = await gitRoot(cwd, signal);
 

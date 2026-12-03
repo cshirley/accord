@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Pi workflow without ACCORD harness: git tools, subagent, skills, review agents.
+# Pi workflow without ACCORD harness: accord-tools CLI, subagent, skills, review agents.
 # Does not install pi-accord, accord CLI shim, or full install:assets (providers, phase agents).
 #
 # Usage:
 #   scripts/install-pi-skills.sh
-#   scripts/install-pi-skills.sh --integrations   # + pi-integrations (crq-notify)
+#   scripts/install-pi-skills.sh --integrations   # + pi-integrations setup commands (/jira-setup, /slack-setup for crq-notify)
 
 set -euo pipefail
 
@@ -45,8 +45,10 @@ install_pkg() {
   pi install "$dir"
 }
 
+echo "Installing CLI shims (accord-tools, accord, ...) into ~/.local/bin ..."
+bun "$ROOT/packages/accord-cli/scripts/install-shim.ts"
+
 install_pkg "$ROOT/packages/pi-subagent"
-install_pkg "$ROOT/packages/pi-git"
 install_pkg "$ROOT/packages/pi-skills"
 
 if [[ "$INTEGRATIONS" == true ]]; then
@@ -61,5 +63,5 @@ echo "Done. Skills: commit, pr, review, verify, worktree, ci-debug, workflow-ret
 if [[ "$INTEGRATIONS" == true ]]; then
   echo "  + crq-notify (integrations)"
 fi
-echo "No /dev harness — use skills and pi-git tools only."
+echo "No /dev harness — skills run git/gh tools with: accord-tools run <tool>"
 echo "Restart Pi if it is already running."

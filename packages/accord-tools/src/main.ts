@@ -7,7 +7,7 @@
  *   accord-tools run <name> [--json-input '{"k":"v"}' | -]  [--cwd dir]
  *
  * Output: JSON {ok,text,details} on stdout. Exit 0 ok, 1 tool error, 64 usage.
- * Session-scoped wt_* tools are not included.
+ * This CLI is the one way every harness runs these tools (none registers them natively).
  */
 
 import { neutralTools } from "./registry.js";

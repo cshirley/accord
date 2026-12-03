@@ -89,6 +89,65 @@ export async function makeJiraRequest(
   return response.json();
 }
 
+/** POST/PUT a JSON body to the Jira REST v3 API. Returns parsed JSON, or null for 204/empty. */
+export async function makeJiraWriteRequest(
+  endpoint: string,
+  method: "POST" | "PUT",
+  body: unknown,
+): Promise<unknown> {
+  const auth = getJiraAuth();
+  if (!auth) throw new Error("Jira not configured. Use /jira-setup first.");
+
+  const response = await fetch(`${auth.baseUrl}/rest/api/3/${endpoint}`, {
+    method,
+    headers: {
+      Authorization: createBasicAuthHeader(auth.email, auth.apiToken),
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Jira API error (${response.status}): ${errorText}`);
+  }
+
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+/** Atlassian Document Format doc. */
+export interface AdfDoc {
+  type: "doc";
+  version: 1;
+  content: unknown[];
+}
+
+/**
+ * Plain text → minimal ADF: one paragraph per blank-line-separated block,
+ * single newlines kept as hardBreaks. Markdown is passed through as text.
+ */
+export function textToAdf(text: string): AdfDoc {
+  const blocks = text
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  return {
+    type: "doc",
+    version: 1,
+    content: blocks.map((block) => {
+      const content: unknown[] = [];
+      block.split("\n").forEach((line, i) => {
+        if (i > 0) content.push({ type: "hardBreak" });
+        if (line) content.push({ type: "text", text: line });
+      });
+      return { type: "paragraph", content };
+    }),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Mapper
 // ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ export default defineTool<GitWorktreeResolveParams>({
   name: "git_worktree_resolve",
   label: "Git Worktree Resolve",
   description:
-    "Find a git worktree path by ticket id, branch name, or path fragment. Use before repo_verify or wt_exec when cwd is the monorepo root.",
+    "Find a git worktree path by ticket id, branch name, or path fragment. Use before repo_verify when cwd is the monorepo root.",
   promptSnippet: "Resolve .worktrees path for a ticket or branch name",
   params: {
     query: {

@@ -41,8 +41,7 @@ sources:
 | `ACCORD_AUTO_INSTALL_ASSETS` | on | `false`/`0`/`no`/`off` disables session-start asset linking |
 | `ACCORD_CLI_DELEGATE` | in-process | `subprocess` spawns `accord <cmd> --harness pi` |
 | `ACCORD_CLI_BIN` | — | CLI script path for subprocess delegate |
-| `PI_PROGRESSIVE_TOOLS` | on | `0` disables progressive tool loading for pi-git / pi-integrations |
-| `PI_GIT_DYNAMIC_TOOLS`, `PI_INTEGRATIONS_DYNAMIC_TOOLS` | on | Per-package progressive toggle |
+| `PI_PROGRESSIVE_TOOLS` | on | Master switch: `0` disables progressive tool loading (overrides `ACCORD_DYNAMIC_TOOLS`) |
 
 # MCP
 

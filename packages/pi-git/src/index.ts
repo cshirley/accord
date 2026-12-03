@@ -1,15 +1,17 @@
 /**
- * Git extension — commit/PR/review tools, worktrees, and /wt.
+ * pi-git — host-neutral git / gh / review / verify tool defs.
+ *
+ * Not a pi extension: no harness registers these as native tools. Every harness
+ * (pi, Claude Code, Cursor, CI) runs them through the `accord-tools` CLI:
+ *
+ *   accord-tools run <name> [--json-input '<json>'|-] [--cwd <dir>]
  *
  * To add a tool:
- *   1. Implement logic under lib/ (or worktree/ for session-scoped tools)
+ *   1. Implement logic under lib/
  *   2. Add defs/<name>.ts exporting defineTool({ ... })
- *   3. Import here and append to toolDefs
- *
- * Worktree wt_* tools are registered inside initWorktreeSession (session-scoped state).
+ *   3. Import it here and append to gitToolDefs
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import ghCiContext from "./defs/gh-ci-context.js";
 import ghPrContext from "./defs/gh-pr-context.js";
 import ghPrSubmit from "./defs/gh-pr-submit.js";
@@ -23,11 +25,8 @@ import prReviewPost from "./defs/pr-review-post.js";
 import prReviewReport from "./defs/pr-review-report.js";
 import repoHarnessContext from "./defs/repo-harness-context.js";
 import repoVerify from "./defs/repo-verify.js";
-import { initGitDynamicTools } from "./dynamic-tools.js";
-import { registerToolDefs } from "./framework.js";
-import { initWorktreeSession } from "./worktree/runtime.js";
 
-/** Host-neutral tool defs; also consumed by the accord-tools CLI. */
+/** Host-neutral tool defs, run by the accord-tools CLI. */
 export const gitToolDefs = [
   gitCommitContext,
   gitCommitExecute,
@@ -43,15 +42,3 @@ export const gitToolDefs = [
   repoVerify,
   gitWorktreeResolve,
 ];
-
-export default function gitExtension(pi: ExtensionAPI) {
-  initWorktreeSession(pi);
-
-  const toolDefs = gitToolDefs;
-
-  registerToolDefs(pi, toolDefs);
-
-  initGitDynamicTools(pi);
-
-  console.log(`🌿 pi-git loaded: ${toolDefs.length + 7} tools, /wt command`);
-}

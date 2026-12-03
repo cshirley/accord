@@ -2,7 +2,7 @@
  * gh_pr_context + gh_pr_submit implementations
  */
 
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { ToolProgress } from "../../framework.js";
 import {
   extractTicket,
   findSpecFiles,
@@ -66,7 +66,7 @@ export function formatPrContext(d: PrContextData): string {
 export async function runGhPrContext(
   cwd: string,
   signal: AbortSignal | undefined,
-  onUpdate: ((partial: AgentToolResult<unknown>) => void) | undefined,
+  onUpdate: ToolProgress,
 ): Promise<PrContextData> {
   const root = await gitRoot(cwd, signal);
 
@@ -125,7 +125,7 @@ export async function runGhPrSubmit(
   cwd: string,
   params: { title?: string; body?: string },
   signal: AbortSignal | undefined,
-  onUpdate: ((partial: AgentToolResult<unknown>) => void) | undefined,
+  onUpdate: ToolProgress,
 ) {
   const root = await gitRoot(cwd, signal);
   const { title, body } = params;

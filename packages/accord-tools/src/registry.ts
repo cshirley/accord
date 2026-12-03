@@ -1,10 +1,13 @@
 /**
  * Host-neutral registry over pi-git and pi-integrations tool defs.
- * Used by the accord-tools CLI and the accord-mcp opt-in extra tools.
+ * The accord-tools CLI is the only way any harness (pi, Claude Code, Cursor, CI)
+ * runs these tools; none of them registers the defs as native tools.
  */
 
 import { gitToolDefs } from "@clive.shirley/pi-git/src/index.js";
+import { runToolDef } from "@clive.shirley/pi-integrations/src/framework.js";
 import { integrationToolDefs } from "@clive.shirley/pi-integrations/src/index.js";
+import { resetMcpRegistry } from "@clive.shirley/pi-integrations/src/mcp-registry.js";
 
 export type ParamDef = {
   type: "string" | "number" | "boolean" | "string[]" | "number[]";
@@ -16,7 +19,7 @@ export type ParamDef = {
 export type NeutralTool = {
   name: string;
   kind: "git" | "integration";
-  /** True for tools that mutate external state (opt-in only on MCP). */
+  /** True for tools that mutate external state (shown by list/describe). */
   writes: boolean;
   description: string;
   params: Record<string, ParamDef | ParamDef["type"]>;
@@ -41,10 +44,13 @@ const WRITE_TOOLS = new Set([
   "pr_review_post",
   "slack_send",
   "slack-sendMessage",
+  "atlassian-addCommentToJiraIssue",
+  "atlassian-createJiraIssue",
+  "atlassian-createIssueLink",
 ]);
 
 function isWrite(name: string): boolean {
-  return WRITE_TOOLS.has(name) || /send|post|submit|execute/i.test(name);
+  return WRITE_TOOLS.has(name) || /send|post|submit|execute|create/i.test(name);
 }
 
 function wrap(def: AnyDef, kind: NeutralTool["kind"]): NeutralTool {
@@ -56,9 +62,6 @@ function wrap(def: AnyDef, kind: NeutralTool["kind"]): NeutralTool {
     params: def.params,
     authCheck: def.auth,
     async run(params, cwd) {
-      if (def.auth && !def.auth.check()) {
-        return { ok: false, text: `${def.auth.service} auth not configured` };
-      }
       try {
         if (kind === "git") {
           const r = (await def.execute(
@@ -67,16 +70,18 @@ function wrap(def: AnyDef, kind: NeutralTool["kind"]): NeutralTool {
               cwd,
               signal: undefined,
               onUpdate: undefined,
-              extension: undefined,
             } as never,
           )) as { text: string; details?: unknown; isError?: boolean };
           return { ok: !r.isError, text: r.text, details: r.details };
         }
-        const result = await def.execute(params as never);
-        const f = def.format?.(result as never, params as never);
-        return { ok: true, text: f?.text ?? "", details: f?.details ?? result };
+        // Native provider when auth passes, else the def's MCP fallback.
+        const f = await runToolDef(def as never, params as never);
+        return { ok: true, text: f.text, details: f.details };
       } catch (error) {
         return { ok: false, text: error instanceof Error ? error.message : String(error) };
+      } finally {
+        // Close any MCP fallback servers this run spawned so the CLI can exit.
+        if (kind === "integration") resetMcpRegistry();
       }
     },
   };

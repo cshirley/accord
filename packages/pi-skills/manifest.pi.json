@@ -21,8 +21,10 @@
     ]
   },
   "requires": {
-    "pi_extensions": ["@clive.shirley/pi-git", "@clive.shirley/pi-subagent"],
-    "tools": [
+    "pi_extensions": ["@clive.shirley/pi-subagent"],
+    "cli": ["accord-tools"],
+    "tools": ["subagent"],
+    "accord_tools": [
       "git_commit_context",
       "git_commit_execute",
       "gh_pr_context",
@@ -32,10 +34,8 @@
       "repo_verify",
       "git_worktree_resolve",
       "git_review_context",
-      "git_review_tasks",
-      "subagent"
+      "git_review_tasks"
     ],
-    "optional_pi_extensions": ["@clive.shirley/pi-integrations"],
-    "optional_tools_note": "crq-notify needs Atlassian/Slack/GitHub integration tools from pi-integrations"
+    "optional_tools_note": "crq-notify needs the Jira/Slack tools (accord-tools run atlassian-* / slack-*); set them up with /jira-setup and /slack-setup from pi-integrations"
   }
 }

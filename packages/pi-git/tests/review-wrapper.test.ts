@@ -55,7 +55,6 @@ describe("pi-git standalone review wrappers", () => {
       cwd: process.cwd(),
       signal: undefined,
       onUpdate: undefined,
-      extension: {} as GitToolExecuteContext["extension"],
     } satisfies GitToolExecuteContext;
     const okResult = await execute(
       {

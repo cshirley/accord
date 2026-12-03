@@ -1,6 +1,6 @@
 # ACCORD
 
-`@clive.shirley/accord` is a Bun-workspaces monorepo for **ACCORD**, an agentic delivery harness: agree the work, persist it as schema-validated artifacts (brief → spec → plan → verify), route isolated phase/review agents, and verify evidence before handoff. It ships the Pi `/dev` command (`packages/pi-accord`), the headless `accord` CLI, the `accord-mcp` stdio server, a GitHub Actions autopipeline, and companion Pi extensions (`pi-subagent`, `pi-git`, `pi-thrift`, `pi-integrations`, `pi-skills`). One `pi install <repo>` registers all of them.
+`@clive.shirley/accord` is a Bun-workspaces monorepo for **ACCORD**, an agentic delivery harness: agree the work, persist it as schema-validated artifacts (brief → spec → plan → verify), route isolated phase/review agents, and verify evidence before handoff. It ships the Pi `/dev` command (`packages/pi-accord`), the headless `accord` CLI, the `accord-mcp` stdio server, a GitHub Actions autopipeline, the `accord-tools` CLI, and companion Pi packages (`pi-subagent`, `pi-thrift`, `pi-integrations`, `pi-skills`; `pi-git` holds tool defs only). One `pi install <repo>` registers all of them.
 
 This file is loaded into every session, so it holds only what always applies. Everything else lives in the OKF bundle.
 
@@ -36,7 +36,7 @@ The repo documents itself as an [Open Knowledge Format (OKF) v0.2](https://githu
 ## Always-on rules
 
 - **Layering:** orchestration and domain logic go in `packages/accord-core` (host-neutral). `pi-accord`, `accord-cli`, and `accord-mcp` are thin adapters — Pi APIs never enter `accord-core`.
-- **Git / PR / review:** use `pi-git` tools (`git_commit_context`/`git_commit_execute`, `gh_pr_*`, `git_review_context`) or the `/commit`, `/pr`, `/review` skills — never bash `git add`/`git commit`/`gh pr create`. In Cursor they are often bridged as `mcp_pi_git_*`; call by full name, don't discover via shell. `accord-mcp` exposes only `dev_*` tools.
+- **Git / PR / review:** use the `commit`, `pr`, `review` skills, or run the tools directly with `accord-tools run <tool>` (`git_commit_context`/`git_commit_execute`, `gh_pr_*`, `git_review_context`; `accord-tools list` shows all) — never bash `git add`/`git commit`/`gh pr create`. This is the same in every harness; no harness registers them as native tools. `accord-mcp` exposes only `dev_*` tools.
 - **Delegation:** call the `subagent` tool (`agent` + `task`); don't read `packages/pi-subagent/README.md` to execute.
 - **RGR:** `phase-test` owns tests, `phase-code` owns production code and never edits tests (violations respawn `phase-test`). Every adversarial loop is capped (default 3); a blocked task halts its work item until `/dev unblock`.
 - **Alignment is enforced:** agents, providers, and schemas must stay aligned across `packages/accord-assets/manifest.json`, `packages/accord-core/src/agents/registry.ts`, and `packages/accord-core/schemas/` — follow the matching `okf/playbooks/add-*.md`; `validate:assets` / `validate:schemas` fail otherwise.

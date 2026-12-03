@@ -2,7 +2,7 @@
   "name": "@clive.shirley/pi-integrations",
   "version": "0.1.0",
   "private": true,
-  "description": "Pi extension: Jira, Slack, Google Workspace tool integrations",
+  "description": "Host-neutral Jira, Slack, Google Workspace tool defs (run via the accord-tools CLI) plus pi setup/status commands",
   "keywords": [
     "pi-package"
   ],
@@ -12,8 +12,7 @@
     "README.md"
   ],
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.3.0",
-    "typebox": "^1.3.7"
+    "@earendil-works/pi-coding-agent": "^1.3.0"
   },
   "pi": {
     "extensions": [

@@ -10,7 +10,9 @@ type PiManifest = {
   };
   requires?: {
     pi_extensions?: string[];
+    cli?: string[];
     tools?: string[];
+    accord_tools?: string[];
   };
 };
 
@@ -75,8 +77,14 @@ if (!manifest.requires?.tools?.includes("subagent")) {
   fail("manifest.pi must declare the subagent tool dependency");
 }
 
-if (!manifest.requires?.pi_extensions?.includes("@clive.shirley/pi-git")) {
-  fail("manifest.pi must declare @clive.shirley/pi-git extension dependency");
+if (!manifest.requires?.cli?.includes("accord-tools")) {
+  fail(
+    "manifest.pi must declare the accord-tools CLI dependency (skills run git/gh tools through it)",
+  );
+}
+
+if (manifest.requires?.pi_extensions?.includes("@clive.shirley/pi-git")) {
+  fail("manifest.pi must not depend on the pi-git extension: its tools run via accord-tools");
 }
 
 const reviewAgentsDir = join(repoRoot, "packages", "accord-assets", "agents", "accord");

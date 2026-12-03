@@ -62,15 +62,16 @@ never enter `accord-core`.
 | `packages/accord-assets` | `@clive.shirley/accord-assets` | Agent markdown (`agents/accord/*.md`), providers, lang-profiles, `manifest.json`, asset validator |
 | `packages/pi-accord` | `@clive.shirley/pi-accord` | Pi extension: `/dev` command, autocomplete, hook listeners, `cli-client.ts`, spawn bridge + UI, status bar, CI templates under `assets/` |
 | `packages/pi-subagent` | `@clive.shirley/pi-subagent` | `subagent` tool; `runSubagent()` / `spawnSubagent()` child `pi` processes; agent discovery; `subagent.json` profiles |
-| `packages/pi-git` | `@clive.shirley/pi-git` | `git_commit_*`, `gh_pr_*`, `gh_ci_context`, `git_review_*`, `repo_verify`, `wt_*`, `/wt` |
+| `packages/accord-tools` | `@clive.shirley/accord-tools` | `accord-tools` CLI: the one way every harness (pi, Claude Code, Cursor, CI) runs the `pi-git` and `pi-integrations` tool defs |
+| `packages/pi-git` | `@clive.shirley/pi-git` | Host-neutral tool defs `git_commit_*`, `gh_pr_*`, `gh_ci_context`, `git_review_*`, `pr_review_*`, `repo_*`, `git_worktree_resolve`; not a pi extension, run via `accord-tools` |
 | `packages/pi-thrift` | `@clive.shirley/pi-thrift` | Input/output token pruning, `/thrift` (`/tp`), `thrift_recall` |
-| `packages/pi-integrations` | `@clive.shirley/pi-integrations` | Jira, Slack, Gmail, Calendar tools (`defineTool()` defs) |
+| `packages/pi-integrations` | `@clive.shirley/pi-integrations` | Jira, Slack, Gmail, Calendar tool defs (`defineTool()`, run via `accord-tools`); pi extension registers only `/<service>-setup` and `/<service>-status` |
 | `packages/pi-skills` | `@clive.shirley/pi-skills` | Standalone skills: `commit`, `pr`, `review`, `verify`, `worktree`, `ci-debug`, `workflow-retro`, `crq-notify`, `brief`, `reuse-scout`, `risk-checklist`, `doc-verify` (helper scripts in `verify/`, `worktree/`, `brief/`, `doc-verify/`) |
 
 # Pi manifest
 
-Root `package.json` → `pi.extensions` loads, in order: `pi-subagent`, `pi-thrift`, `pi-git`,
-`pi-integrations`, `pi-accord`. `pi.skills` points at `packages/pi-skills/skills/*`;
+Root `package.json` → `pi.extensions` loads, in order: `pi-subagent`, `pi-thrift`, `pi-adapters`,
+`pi-integrations` (setup commands only), `pi-accord`. `pi-git` is not loaded: its tools run via `accord-tools`. `pi.skills` points at `packages/pi-skills/skills/*`;
 `pi.agents` at `packages/accord-assets/agents`. One `pi install <repo>` registers all of them.
 See [Local development setup](/playbooks/local-development-setup.md).
 

@@ -1,22 +1,19 @@
 /**
- * Tool Framework — declarative tool definitions with automatic provider
- * chain wiring, schema generation, and registration.
+ * Tool Framework — declarative, host-neutral tool definitions.
  *
  * A tool definition is a plain object describing:
- *   • params  — simple schema (auto-converted to TypeBox)
+ *   • params  — simple schema (shown by `accord-tools describe`)
  *   • execute — primary implementation returning domain data
  *   • mcp?    — optional MCP fallback returning the SAME domain type
  *   • format  — single place to convert domain data → { text, details }
  *
- * The framework handles: TypeBox generation, pi.registerTool() ceremony,
- * onUpdate progress, executeChain wiring, auth gating, error aggregation.
+ * Tools are not registered with any harness: every harness runs them through
+ * the `accord-tools` CLI (`runToolDef`: native provider, else MCP fallback, then format). The only pi
+ * registration left is the /<service>-setup and /<service>-status commands.
  */
 
-import { isProgressiveToolsEnabled } from "@clive.shirley/accord-core/tools/progressive-discovery.js";
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type TObject, type TSchema, Type } from "typebox";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getMcpRegistry, mcpText } from "./mcp-registry.js";
-import { isIntegrationsManagedTool } from "./tool-bundles.js";
 
 // ---------------------------------------------------------------------------
 // ToolDef — what each tool definition file exports
@@ -46,13 +43,13 @@ export interface McpFallback<TParams, TResult> {
 }
 
 export interface ToolDef<TParams = Record<string, unknown>, TResult = unknown> {
-  /** Unique tool name registered with pi. */
+  /** Unique tool name (`accord-tools run <name>`). */
   name: string;
   /** Display label. */
   label: string;
   /** LLM-facing description. */
   description: string;
-  /** Parameter schema — converted to TypeBox at registration time. */
+  /** Parameter schema. */
   params: ParamSchema;
   /** Optional auth gate: if check() returns false, native provider is skipped. */
   auth?: { check: () => boolean; service: string };
@@ -120,57 +117,7 @@ export function defineCommands(
 }
 
 // ---------------------------------------------------------------------------
-// Schema conversion: ParamSchema → TypeBox
-// ---------------------------------------------------------------------------
-
-function normaliseParam(key: string, def: ParamDef | ParamType): ParamDef {
-  if (typeof def === "string") {
-    return { type: def, required: true, description: key };
-  }
-  // Default: required unless explicitly set to false or has a default
-  if (def.required === undefined) {
-    def.required = def.default === undefined;
-  }
-  return def;
-}
-
-function paramToTypeBox(def: ParamDef): TSchema {
-  const desc = { description: def.description };
-  switch (def.type) {
-    case "string":
-      return Type.String(desc);
-    case "number":
-      return Type.Number({
-        ...desc,
-        ...(def.default !== undefined ? { default: def.default } : {}),
-      });
-    case "boolean":
-      return Type.Boolean({
-        ...desc,
-        ...(def.default !== undefined ? { default: def.default } : {}),
-      });
-    case "string[]":
-      return Type.Array(Type.String(), desc);
-    case "number[]":
-      return Type.Array(Type.Number(), desc);
-    default:
-      return Type.String(desc);
-  }
-}
-
-function schemaToTypeBox(schema: ParamSchema): TObject {
-  const props: Record<string, TSchema> = {};
-  for (const [key, raw] of Object.entries(schema)) {
-    const def = normaliseParam(key, raw);
-    let t = paramToTypeBox(def);
-    if (!def.required) t = Type.Optional(t);
-    props[key] = t;
-  }
-  return Type.Object(props);
-}
-
-// ---------------------------------------------------------------------------
-// Provider chain types (kept internal — tool defs never import these)
+// Execution: native provider, then MCP fallback (used by the accord-tools CLI)
 // ---------------------------------------------------------------------------
 
 interface ProviderError {
@@ -189,27 +136,18 @@ class FallbackChainError extends Error {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Registration: ToolDef → pi.registerTool()
-// ---------------------------------------------------------------------------
+interface Provider<TParams, TResult> {
+  name: string;
+  isAvailable?: () => boolean;
+  execute: (p: TParams) => Promise<TResult>;
+}
 
 function buildProviderChain<TParams, TResult>(
   def: ToolDef<TParams, TResult>,
-): Array<{ name: string; isAvailable?: () => boolean; execute: (p: TParams) => Promise<TResult> }> {
-  const providers: Array<{
-    name: string;
-    isAvailable?: () => boolean;
-    execute: (p: TParams) => Promise<TResult>;
-  }> = [];
-
-  // Provider 1: Native
-  providers.push({
-    name: "native",
-    isAvailable: def.auth ? def.auth.check : undefined,
-    execute: def.execute,
-  });
-
-  // Provider 2: MCP (if declared)
+): Provider<TParams, TResult>[] {
+  const providers: Provider<TParams, TResult>[] = [
+    { name: "native", isAvailable: def.auth ? def.auth.check : undefined, execute: def.execute },
+  ];
   if (def.mcp) {
     const mcp = def.mcp;
     providers.push({
@@ -226,86 +164,49 @@ function buildProviderChain<TParams, TResult>(
       },
     });
   }
-
   return providers;
 }
 
-async function executeProviders<TParams, TResult>(
-  name: string,
-  providers: Array<{
-    name: string;
-    isAvailable?: () => boolean;
-    execute: (p: TParams) => Promise<TResult>;
-  }>,
+/**
+ * Run a tool def: the native provider when its auth check passes, else the MCP
+ * fallback when declared and configured. Returns the formatted result; throws
+ * when no provider is available or every tried provider fails.
+ *
+ * By default a native provider that runs and throws (for example a 404) is the
+ * answer: the MCP fallback is tried only when native is unavailable, because
+ * starting an MCP server per CLI call is slow. `fallbackOnError: true` also
+ * tries MCP after a native error.
+ */
+export async function runToolDef<TParams, TResult>(
+  def: ToolDef<TParams, TResult>,
   params: TParams,
-): Promise<TResult> {
+  options: { fallbackOnError?: boolean } = {},
+): Promise<{ text: string; details: object }> {
   const errors: ProviderError[] = [];
-
-  for (const provider of providers) {
+  for (const provider of buildProviderChain(def)) {
     if (provider.isAvailable && !provider.isAvailable()) continue;
-
     try {
-      return await provider.execute(params);
+      const result = await provider.execute(params);
+      return def.format(result, params);
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       errors.push({ provider: provider.name, error });
-      console.warn(`[${name}] ${provider.name} failed: ${error.message}`);
+      if (!options.fallbackOnError) break;
     }
   }
-
-  if (errors.length === 0) throw new Error(`[${name}] no available providers`);
-  if (errors.length === 1) throw errors[0].error;
-  throw new FallbackChainError(name, errors);
-}
-
-function registerOneTool<TParams, TResult>(pi: ExtensionAPI, def: ToolDef<TParams, TResult>): void {
-  const providers = buildProviderChain(def);
-  const parameters = schemaToTypeBox(def.params);
-
-  pi.registerTool({
-    ...(isProgressiveToolsEnabled("PI_INTEGRATIONS_DYNAMIC_TOOLS") &&
-    isIntegrationsManagedTool(def.name)
-      ? { exposure: "deferred" as const }
-      : {}),
-    name: def.name,
-    label: def.label,
-    description: def.description,
-    parameters,
-    async execute(
-      _toolCallId: string,
-      params: TParams,
-      _signal: unknown,
-      onUpdate?: (partial: AgentToolResult<unknown>) => void,
-    ) {
-      // Progress
-      if (def.progress) {
-        const msg = typeof def.progress === "function" ? def.progress(params) : def.progress;
-        onUpdate?.({ content: [{ type: "text", text: msg }], details: undefined });
-      }
-
-      // Execute provider chain → domain result
-      const result = await executeProviders(def.name, providers, params);
-
-      // Format once
-      const formatted = def.format(result, params);
-      return {
-        content: [{ type: "text", text: formatted.text }],
-        details: formatted.details,
-      };
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Batch registration
-// ---------------------------------------------------------------------------
-
-/** Register an array of ToolDef objects with pi. */
-export function registerToolDefs(pi: ExtensionAPI, defs: readonly unknown[]): void {
-  for (const def of defs) {
-    registerOneTool(pi, def as ToolDef);
+  if (errors.length === 0) {
+    const service = def.auth?.service;
+    throw new Error(
+      service ? `${service} auth not configured` : `[${def.name}] no available providers`,
+    );
   }
+  if (errors.length === 1) throw errors[0].error;
+  throw new FallbackChainError(def.name, errors);
 }
+
+// ---------------------------------------------------------------------------
+// Registration: setup/status slash commands only (tools run via accord-tools)
+// ---------------------------------------------------------------------------
 
 /** Register command sets with pi. */
 export function registerCommands(pi: ExtensionAPI, sets: CommandSetDef[]): void {

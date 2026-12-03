@@ -2,7 +2,13 @@
 
 Declarative tool definitions for Jira, Slack, Gmail, and Calendar.
 Each tool is a single file exporting a `defineTool()` object.
-The framework handles registration, provider chain wiring, and formatting.
+
+The tools are not registered with pi or any other harness. Every harness runs
+them through the `accord-tools` CLI (`accord-tools run <name>`), which uses
+`runToolDef()` in `framework.ts`: native provider, then MCP fallback, then format.
+
+The pi extension (`src/index.ts`) is setup UI only: it registers the
+`/<service>-setup` and `/<service>-status` commands under **Setup** below.
 
 ## Structure
 
@@ -11,8 +17,8 @@ The framework handles registration, provider chain wiring, and formatting.
 ```mermaid
 flowchart TB
   subgraph core["Core"]
-    index["index.ts — register defs + commands"]
-    fw["framework.ts — defineTool, TypeBox, registration"]
+    index["index.ts — integrationToolDefs + pi setup commands"]
+    fw["framework.ts — defineTool, runToolDef, registerCommands"]
     auth["auth.ts — credential store"]
     mcp["mcp-registry.ts — MCP client pool"]
   end
@@ -80,10 +86,8 @@ That's it. ~25 lines for a complete tool.
 
 ```mermaid
 flowchart TB
-  DT["defineTool({ params, execute, mcp?, format })"] --> FW["framework.ts converts"]
-  FW --> TB["TypeBox schema from params"]
-  FW --> REG["pi.registerTool(name, label, …)"]
-  FW --> ONU["onUpdate from progress"]
+  CLI["accord-tools run name"] --> FW["runToolDef(def, params)"]
+  DT["defineTool({ params, execute, mcp?, format })"] --> FW
   FW --> PC["Provider chain"]
   PC --> NAT["native: auth.check → execute(params) → TResult"]
   PC --> MCP["mcp: isAvailable → call server → mapResult → TResult"]
