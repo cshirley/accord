@@ -45,6 +45,32 @@ function stripHeredocs(command: string): string {
   return command.replace(/<<-?\s*['"]?(\w+)['"]?\n[\s\S]*?\n\1\b/g, "<<HEREDOC>>");
 }
 
+/**
+ * A path strictly inside a temp root (`/tmp`, `/private/tmp`, `/var/folders`,
+ * `$TMPDIR`) with at least one segment below it. No globs, no other
+ * variables, no `..` segments, so it cannot resolve outside the temp root.
+ */
+const TEMP_PATH_BARE = String.raw`(?:/private)?(?:/tmp|/var/folders|\$\{?TMPDIR\}?)/(?!(?:[A-Za-z0-9._/-]*/)?\.\.(?![A-Za-z0-9._-]))[A-Za-z0-9._-][A-Za-z0-9._/-]*`;
+const TEMP_PATH = `(?:"${TEMP_PATH_BARE}"|'${TEMP_PATH_BARE}'|${TEMP_PATH_BARE})`;
+
+/**
+ * An `rm` statement whose every target is a temp path. Anchored to statement
+ * boundaries (`;`, `&`, `|`, newline) so it cannot launder another `rm` in
+ * the same command.
+ */
+const SAFE_TEMP_RM = new RegExp(
+  String.raw`(^|[;&|\n])(\s*)rm(?:\s+-[a-zA-Z]+)*(?:\s+--)?(?:\s+${TEMP_PATH})+\s*(?=$|[;&|\n])`,
+  "g",
+);
+
+/**
+ * Neutralise `rm` statements that only remove scratch/temp directories.
+ * Other statements in the same command are still classified.
+ */
+function stripSafeTempRemovals(command: string): string {
+  return command.replace(SAFE_TEMP_RM, "$1$2:");
+}
+
 export interface DangerMatch {
   category: string;
   risk: Risk;
@@ -189,7 +215,7 @@ const rules: PatternRule[] = [
 export function classify(rawCommand: string): DangerMatch[] {
   if (SAFE_PATTERNS.some((p) => p.test(rawCommand))) return [];
 
-  const command = stripHeredocs(rawCommand);
+  const command = stripSafeTempRemovals(stripHeredocs(rawCommand));
   const matches: DangerMatch[] = [];
   const seen = new Set<string>();
 

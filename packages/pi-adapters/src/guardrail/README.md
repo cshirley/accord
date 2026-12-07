@@ -14,6 +14,12 @@ by risk level, and prompts for user confirmation before execution.
 | **High** | 🔴 | Always prompts; blocked in non-interactive mode | destructive-fs, privilege-escalation, system-control, disk-format |
 | **Medium** | 🟡 | Prompts interactively; allowed with warning non-interactively | permission-change, package-uninstall, network-exfiltration, git-destructive, kill-process, docker-destructive, credential-exposure, sensitive-path-write |
 
+**Temp directory exemption.** An `rm` statement whose every target sits below
+`/tmp`, `/private/tmp`, `/var/folders` or `$TMPDIR` is not flagged as
+destructive-fs, so agents can clean up their own scratch directories. The temp
+root itself, globs, other variables, `..` segments and mixed targets are still
+flagged, and every other statement in the command is classified as usual.
+
 ## Usage
 
 The extension is auto-loaded from `~/.pi/agent/extensions/guardrail/`.
