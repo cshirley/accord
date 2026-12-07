@@ -95,6 +95,8 @@ Key content expectations:
 - Each finding has: `severity` (critical/warning/suggestion), `file`, `line`, `issue` (one sentence), `evidence` (what you observed), `recommendation` (actionable fix).
 - Every `warning`/`critical` `recommendation` ends with a **`Done when:`** clause: the checkable condition you will verify next round.
 - `critical` correctness/reliability findings must include in `evidence` a **concrete failing input or execution trace** (inputs → path → wrong result). Without one, the finding is at most `warning`.
+- Every `warning`/`critical` states its **failure scenario** in `evidence`: the concrete inputs or state and the wrong output, crash or drift they cause. If you cannot name one, it is a `suggestion`.
+- Every `suggestion` states its **concrete cost today** in `recommendation` (duplicate logic to keep in sync, extra I/O or allocation per call, a reader must trace N files, etc.). "Cleaner" or "more idiomatic" alone is not a cost; drop the finding.
 - Harness pipeline: `ac_id` on every finding (from `requirement_map`), and `rechecks[]` on retry rounds.
 - Optional `category` (e.g. `correctness`, `performance`, `reliability`, `drift`, `observability`, `compatibility`, `consistency`) and `ref` (e.g. api_contract symbol when there is no file:line).
 - Empty `findings[]` with `verdict: "clean"` when code aligns with spec+plan.

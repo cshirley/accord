@@ -62,6 +62,8 @@ Key content expectations:
 - `category` should repeat the OWASP id (`A01`–`A10`, or `payment`, `supply-chain`).
 - `evidence` should cite the exact code (file:line) that creates the vulnerability.
 - `recommendation` should be a concrete fix, not generic guidance.
+- Every `warning`/`critical` states its **failure scenario** in `evidence`: who the attacker is, what they send or control, and what they gain. If you cannot name one, it is a `suggestion`.
+- Every `suggestion` states the concrete risk it reduces in `recommendation`; drop generic hardening advice with no named risk.
 
 Severity:
 - `critical` — exploitable today; data loss, privilege escalation, credential theft, or PCI exposure

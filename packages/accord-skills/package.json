@@ -1,0 +1,32 @@
+{
+  "name": "@clive.shirley/accord-skills",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone Pi skills — no ACCORD harness. Tools run via the accord-tools CLI (+ pi-subagent for review). Install: bash scripts/install-skills.sh",
+  "keywords": [
+    "pi-package"
+  ],
+  "files": [
+    "skills/",
+    "manifest.pi.json",
+    "README.md"
+  ],
+  "pi": {
+    "skills": [
+      "./skills/brief",
+      "./skills/ci-debug",
+      "./skills/commit",
+      "./skills/doc-verify",
+      "./skills/pr",
+      "./skills/review",
+      "./skills/pr-review",
+      "./skills/crq-notify",
+      "./skills/reuse-scout",
+      "./skills/risk-checklist",
+      "./skills/workflow-retro",
+      "./skills/ste",
+      "./skills/verify",
+      "./skills/worktree"
+    ]
+  }
+}

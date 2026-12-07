@@ -1,6 +1,6 @@
-import { getSlackAuth, setSlackAuth } from "../auth.js";
-import { defineCommands } from "../framework.js";
-import { sendSlackMessage } from "../services/slack.client.js";
+import { getSlackAuth, setSlackAuth } from "@clive.shirley/accord-integrations/src/auth.js";
+import { defineCommands } from "@clive.shirley/accord-integrations/src/framework.js";
+import { sendSlackMessage } from "@clive.shirley/accord-integrations/src/services/slack.client.js";
 
 export default defineCommands("slack", {
   setup: {

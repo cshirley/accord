@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Full ACCORD dev setup. For skills + pi-git only (no /dev harness), use:
-#   bash scripts/install-pi-skills.sh
+# Full ACCORD dev setup. For skills + accord-tools only (no /dev harness), use:
+#   bash scripts/install-skills.sh
 #
 # Register this repo with Pi (`pi install`) so `package.json` → `pi` loads the
-# bundled extension modules (pi-subagent, pi-git, …) plus the ACCORD harness,
+# bundled extension modules (pi-subagent, pi-thrift, …) plus the ACCORD harness,
 # then link bundled agents/providers (`bun run install:assets`; skills load via pi.skills), and install
 # a `~/.local/bin/accord` shim for headless CLI use from any directory.
 #

@@ -1,0 +1,14 @@
+{
+  "name": "@clive.shirley/accord-git",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Host-neutral git/gh/review/verify tool defs (git_commit_*, gh_pr_*, gh_ci_context, git_review_*, pr_review_*, repo_*, git_worktree_resolve), run via the accord-tools CLI",
+  "main": "./src/index.ts",
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "dependencies": {
+    "@clive.shirley/accord-core": "workspace:*"
+  }
+}

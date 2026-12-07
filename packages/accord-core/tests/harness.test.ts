@@ -494,15 +494,18 @@ describe("harness gather preflight", () => {
   });
 
   test("blocks when user declines proceed on unavailable sources", async () => {
-    // Isolate from the developer's global accord.json / Pi agent dir: a user-level provider
-    // with an installed CLI fallback would make the tracker "available" and skip confirm.
+    // Isolate from the developer's global accord.json / Pi agent dir and PATH: a provider
+    // whose CLI fallback is installed (e.g. jira → accord-tools) would make the tracker
+    // "available" and skip confirm.
     const isolated = mkdtempSync(join(tmpdir(), "accord-gather-preflight-"));
     const saved = {
       config: process.env.ACCORD_CONFIG_DIR,
       piAgent: process.env.ACCORD_PI_AGENT_DIR,
+      path: process.env.PATH,
     };
     process.env.ACCORD_CONFIG_DIR = join(isolated, "accord");
     process.env.ACCORD_PI_AGENT_DIR = join(isolated, "pi-agent");
+    process.env.PATH = "/usr/bin:/bin";
     try {
       const input: Record<string, unknown> = {
         agent: "phase-gather",
@@ -516,6 +519,7 @@ describe("harness gather preflight", () => {
       for (const [key, value] of [
         ["ACCORD_CONFIG_DIR", saved.config],
         ["ACCORD_PI_AGENT_DIR", saved.piAgent],
+        ["PATH", saved.path],
       ] as const) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

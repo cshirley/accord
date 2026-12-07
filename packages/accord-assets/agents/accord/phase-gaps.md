@@ -23,6 +23,21 @@ Two-round Jira ticket creation from a verify report.
 - `approved_candidates` — array of candidate indices the engineer approved (empty on round 1).
 - `created_state` — prior-run state from `.tasks/<ID>-gaps.json` if mid-batch; `{ created_tickets: [] }` otherwise.
 
+## Jira access
+
+All Jira calls run through the `accord-tools` CLI. Output is `{ ok, text, details }`; keep it in a file and read `.details` with `jq`. Build `--json-input` from files with `jq -n --arg` / `--rawfile` (never hand-quote Markdown into JSON). If `ok` is false with `jira auth not configured`, return `status: "stuck"` and say the user must run `/jira-setup` (or set `JIRA_EMAIL` / `JIRA_API_KEY`).
+
+| Need | Command |
+| --- | --- |
+| Parent, links, assignee | `accord-tools run atlassian-getJiraIssueFields --json-input '{"issueKey":"<KEY>","fields":["parent","issuelinks","assignee","project"]}'` → `.details.fields[] \| {id, raw}` |
+| Comments | `accord-tools run atlassian-getJiraIssue --json-input '{"issueKey":"<KEY>"}'` → `.details.comments[].body` |
+| JQL search | `jq -n --arg jql '<JQL>' '{jql: $jql, maxResults: 50}' \| accord-tools run atlassian-searchJiraIssuesUsingJql --json-input -` |
+| Comment (write) | `jq -n --arg k '<KEY>' --rawfile b <scratch>/comment.md '{issueKey: $k, body: $b}' \| accord-tools run atlassian-addCommentToJiraIssue --json-input -` |
+| Create issue (write) | see Round 2 step 3c → `.details.key` |
+| Link issues (write) | `jq -n --arg i '<inward>' --arg o '<outward>' --arg t '<type>' '{inwardIssue: $i, outwardIssue: $o, linkType: $t}' \| accord-tools run atlassian-createIssueLink --json-input -` |
+
+Write tools change Jira. Call them only in Round 2, for candidates in `approved_candidates`.
+
 ## Round 1 — Propose candidates
 
 Run when `approved_candidates` is empty.
@@ -34,8 +49,8 @@ Run when `approved_candidates` is empty.
    - **detail** — criterion + `gap` + `suggested_action`.
    - **priority** — see mapping below.
 3. Read `spec_path`. For every `scope.out[]` entry, add a candidate with category `deferred scope`, title = `item`, detail = `reason`, priority = `Medium`.
-4. Determine parent epic — fetch the Jira issue for `<ID>` via `atlassian-getJiraIssue` or `mcp__atlassian__getJiraIssue`; read `parent`. Fall back to `spec.jira_context` if absent. If still unknown, return `status: "stuck"`.
-5. **Dedup check** — JQL `"Epic Link" = "<parent>" OR parent = "<parent>"`. For each candidate, mark as duplicate if an existing ticket's summary shares ≥ 3 key words (case-insensitive, non-stop words).
+4. Determine parent epic — `atlassian-getJiraIssueFields` on `<ID>` (see **Jira access**); parent is the `parent` field's `raw.key`. Fall back to `spec.jira_context` if absent. If still unknown, return `status: "stuck"`.
+5. **Dedup check** — JQL `"Epic Link" = "<parent>" OR parent = "<parent>"` via `atlassian-searchJiraIssuesUsingJql`. For each candidate, mark as duplicate if an existing ticket's summary shares ≥ 3 key words (case-insensitive, non-stop words).
 6. Return `status: "needs_input"` with the candidate list. Orchestrator asks the user to confirm or edit.
 
 ### Priority mapping
@@ -54,18 +69,25 @@ Run when `approved_candidates` is empty.
 Run when `approved_candidates` is non-empty.
 
 1. Read `created_state` for already-created ticket keys.
-2. Post-verify comment: search comments on `<ID>` for `## Verification Report`. If absent, render the verify JSON as Markdown and post via `mcp__atlassian__jira_add_comment`. Idempotent.
+2. Post-verify comment: search `<ID>`'s comments (`atlassian-getJiraIssue`) for `Verification Report`. If absent, render the verify JSON as text starting with `Verification Report` to `<scratch>/comment.md` and post it with `atlassian-addCommentToJiraIssue`. Idempotent. The body is plain text (blank lines start paragraphs); Markdown syntax is not rendered.
 3. For each approved candidate:
    a. If an entry for this candidate's title already exists in `created_state.created_tickets`, skip.
    b. JQL pre-create guard: `project = <PROJ> AND parent = <PARENT> AND summary ~ "<title>"`. If exact-match found, log the key into `created_state.created_tickets` and skip.
-   c. Create via `mcp__atlassian__jira_create_issue`:
-      - `project_key`, `issue_type: "Task"`, `priority`, `summary` (domain-prefixed), `assignee` (from spec ticket), `parent` (epic), `description` (Markdown with Context, Background, Open questions, Proposed direction, Acceptance criteria).
+   c. Create with `atlassian-createJiraIssue`. Write the description (sections: Context, Background, Open questions, Proposed direction, Acceptance criteria) to `<scratch>/desc.txt`, then:
+      ```bash
+      jq -n --arg p '<PROJ>' --arg s '<domain-prefixed summary>' --arg parent '<PARENT>' \
+        --rawfile d <scratch>/desc.txt \
+        --arg extra '{"priority":{"name":"<priority>"},"assignee":{"accountId":"<accountId>"}}' \
+        '{projectKey: $p, issueType: "Task", summary: $s, parent: $parent, description: $d, fields: $extra}' \
+        | accord-tools run atlassian-createJiraIssue --json-input - > <scratch>/created.json
+      ```
+      `accountId` is the spec ticket's `assignee` field `raw.accountId`; drop `assignee` from `fields` when it is unknown. New key: `.details.key`.
    d. Append the new ticket key to `created_state.created_tickets` in `.tasks/<ID>-gaps.json`.
 
 4. Link pass: for every key in `created_tickets`:
-   a. Fetch issue links. Skip if a link to `<ID>` already exists.
-   b. Otherwise create link via `mcp__atlassian__jira_create_issue_link` — `link_type: "Work item split"` (fallback `"Relates"`), `inward_issue_key` = new ticket, `outward_issue_key` = `<ID>`.
-   Parallelise link calls.
+   a. Fetch its `issuelinks` (`atlassian-getJiraIssueFields`). Skip if a link to `<ID>` already exists.
+   b. Otherwise link with `atlassian-createIssueLink` — `linkType: "Work item split"` (on error, retry once with `"Relates"`), `inwardIssue` = new ticket, `outwardIssue` = `<ID>`.
+   Link calls are independent; run them in one batch.
 5. Return `status: "done"` with the final `created_tickets`, `skipped`, `linked` counts.
 
 ## Return packet

@@ -3,6 +3,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -29,6 +30,27 @@ import type { SpawnSubagentParams, SpawnSubagentResult } from "./types.js";
 
 /** Cap captured stderr at 1 MB so long-running noisy subagents don't grow the buffer without bound. */
 const STDERR_BUFFER_CAP = 1024 * 1024;
+
+/** Task text passed to the sidebar; the bridge shows at most ~80 chars of it. */
+const SIDEBAR_TASK_MAX = 200;
+
+/**
+ * Environment for the child's tmux-agent-sidebar bridge. The child inherits
+ * TMUX_PANE, so without `ROLE=child` it would report into the parent's pane as
+ * the parent (mixed activity log, child stop marking the parent idle). With an
+ * id, the child adds and removes its own subagent row in the parent's pane.
+ * Set here, not in the `subagent` tool, so command-driven spawns (resume,
+ * review, orchestration) show up too.
+ */
+export function sidebarChildEnv(agentName: string, task: string): Record<string, string> {
+  return {
+    TMUX_AGENT_SIDEBAR_ROLE: "child",
+    // Random first: the sidebar shows the first 4 id chars to tell siblings apart.
+    TMUX_AGENT_SIDEBAR_AGENT_ID: randomUUID().replace(/-/g, "").slice(0, 12),
+    TMUX_AGENT_SIDEBAR_AGENT_TYPE: agentName,
+    TMUX_AGENT_SIDEBAR_TASK: task.slice(0, SIDEBAR_TASK_MAX),
+  };
+}
 
 async function writePromptToTempFile(
   agentName: string,
@@ -154,11 +176,7 @@ export async function spawnSubagent(params: SpawnSubagentParams): Promise<SpawnS
       const proc = spawn(invocation.command, invocation.args, {
         cwd: params.cwd,
         shell: false,
-        // The child inherits TMUX_PANE, so its tmux-agent-sidebar bridge would
-        // otherwise report into the parent's pane (mixed activity log, child
-        // stop marking the parent idle). Mark it as a child; the parent's
-        // `subagent-sync` already tracks it in the sidebar.
-        env: { ...process.env, TMUX_AGENT_SIDEBAR_ROLE: "child" },
+        env: { ...process.env, ...sidebarChildEnv(agent.name, params.task) },
         stdio: ["ignore", "pipe", "pipe"],
       });
       emitUpdate();

@@ -66,12 +66,12 @@ then asks for a restart. Second start: `/dev` fully functional.
 |------|--------------|
 | TypeScript under `packages/*/src` | Next Pi session restart (no build step) |
 | Agent / provider markdown | Next subagent spawn |
-| Skills (`packages/pi-skills/skills/*/SKILL.md`) | Next skill invocation |
+| Skills (`packages/accord-skills/skills/*/SKILL.md`) | Next skill invocation |
 | Schemas | Immediately at runtime — run `bun run validate:schemas` first |
 
 # Variants
 
-- Skills only, no harness: `bash scripts/install-pi-skills.sh [--integrations]`.
+- Skills only, no harness: `bash scripts/install-skills.sh [--integrations]`.
 - Headless: `bun run accord …` or `bun run install:shim` for `~/.local/bin/accord`.
 - MCP: `ACCORD_CWD=/path/to/repo bun run mcp`.
 - Asset install control: `bun run install:assets --dry-run | --force`; opt out with `ACCORD_AUTO_INSTALL_ASSETS=0` or `asset_bootstrap.auto_install: false`.

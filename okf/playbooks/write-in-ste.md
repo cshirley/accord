@@ -8,7 +8,7 @@ style: ste
 generated: { by: agent:pi, at: 2026-10-01T00:00:00Z }
 sources:
   - id: ste-skill
-    resource: /packages/pi-skills/skills/ste/SKILL.md
+    resource: /packages/accord-skills/skills/ste/SKILL.md
     title: ste skill (rules, word table)
   - id: ste-lint
     resource: /scripts/validate-ste.ts

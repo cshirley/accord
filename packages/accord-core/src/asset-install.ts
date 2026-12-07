@@ -4,7 +4,7 @@
  * Idempotent: correct symlinks are left untouched, locally modified destinations
  * are preserved unless `force: true`.
  *
- * Standalone Pi skills (`packages/pi-skills`) are **not** installed here;
+ * Standalone Pi skills (`packages/accord-skills`) are **not** installed here;
  * Pi loads them from `package.json` → `pi.skills` when you `pi install` the repo.
  *
  * CLI wrapper: `packages/pi-accord/scripts/install-assets.ts`;

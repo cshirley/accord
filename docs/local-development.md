@@ -14,7 +14,7 @@ A working install needs **two** pieces under `~/.config/pi/agent/`:
 
 | Piece | How | Why |
 |---|---|---|
-| **This repo as a Pi package** | Add the repo root to global `settings.json` → **`packages`** via **`pi install <path>`** (see [One-time setup](#one-time-setup)). Pi reads `package.json` → **`pi`** and loads **`pi.extensions`** (five modules: `packages/pi-subagent`, `packages/pi-thrift`, `packages/pi-git`, `packages/pi-integrations`, then `packages/pi-accord` for `/dev`, `dev_*` tools, hooks) plus **`pi.skills`** / **`pi.prompts`** / **`pi.themes`** from the checkout. Same manifest-driven behaviour as the old `extensions/accord` symlink, without linking into `extensions/`. |
+| **This repo as a Pi package** | Add the repo root to global `settings.json` → **`packages`** via **`pi install <path>`** (see [One-time setup](#one-time-setup)). Pi reads `package.json` → **`pi`** and loads **`pi.extensions`** (five modules: `packages/pi-subagent`, `packages/pi-thrift`, `packages/pi-adapters`, `packages/pi-integrations`, then `packages/pi-accord` for `/dev`, `dev_*` tools, hooks) plus **`pi.skills`** / **`pi.prompts`** / **`pi.themes`** from the checkout. Same manifest-driven behaviour as the old `extensions/accord` symlink, without linking into `extensions/`. |
 | **`{skills,agents,providers}/...` → bundled assets** | The extension's auto-install (or `bun run install:assets`) | Agent/provider prompts and companion skills (`commit`, `pr`, `review`) the harness expects at runtime. |
 
 You register the package once with the Pi CLI (or by editing `settings.json` yourself). The asset links are created automatically on Pi startup unless you opt out (see [Auto-install](#auto-install)); run `bun run install:assets` manually if you've opted out or want to install before the first Pi launch.
@@ -117,7 +117,7 @@ If pi loads but `/dev` is missing, check:
 
 - TypeScript edits under `src/` or `packages/` take effect on the next pi session restart (Pi loads extension modules from the registered checkout, so there's no rebuild step).
 - Prompt edits under `packages/accord-assets/agents/` and `packages/accord-assets/providers/` take effect on the next subagent spawn (no Pi restart needed) once those assets are linked into your agent dir (symlinks from `install:assets`).
-- Skill edits under `packages/pi-skills/skills/{commit,pr,review}/SKILL.md` take effect on the next skill invocation (via `pi.skills`, not `install:assets`).
+- Skill edits under `packages/accord-skills/skills/{commit,pr,review}/SKILL.md` take effect on the next skill invocation (via `pi.skills`, not `install:assets`).
 - Schema edits require running `node packages/accord-core/schemas/examples/validate-examples.mjs` (or `npm run check`) before they're trusted; the harness validates writes against the latest schemas at runtime, so a malformed schema will start blocking artifact writes immediately.
 
 Run `npm run check` before any structural change you intend to keep — the suite covers tests, schemas, asset/manifest consistency, type-check, bundle, and a runtime smoke.

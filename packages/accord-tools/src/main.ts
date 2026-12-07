@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * accord-tools — run pi-git / pi-integrations tools from any harness or CI.
+ * accord-tools — run accord-git / accord-integrations tools from any harness or CI.
  *
  *   accord-tools list [--json]
  *   accord-tools describe <name>
  *   accord-tools run <name> [--json-input '{"k":"v"}' | -]  [--cwd dir]
  *
  * Output: JSON {ok,text,details} on stdout. Exit 0 ok, 1 tool error, 64 usage.
- * Session-scoped wt_* tools are not included.
+ * This CLI is the one way every harness runs these tools (none registers them natively).
  */
 
 import { neutralTools } from "./registry.js";

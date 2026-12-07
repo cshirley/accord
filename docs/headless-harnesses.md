@@ -49,12 +49,8 @@ accord-guardrail check "$CMD" || { echo "blocked by guardrail"; exit 1; }
 Check with `accord-tools run native_preflight_check`. `accord-tools list --json`
 marks tools that mutate external state (`writes: true`).
 
-## MCP (any MCP-capable harness)
-
-`accord-mcp` exposes the git and integration tools opt-in:
-
-```bash
-ACCORD_MCP_EXTRA_TOOLS=git,integrations   # groups to expose (default: none)
-ACCORD_MCP_ALLOW_WRITES=1                 # also expose write tools (commit, PR, Slack send)
-```
-Session-scoped `wt_*` worktree tools are pi-only; use `git worktree`.
+`accord-tools` is the only way to run the git and integration tools, in every
+harness including pi: no harness registers them as native tools, and `accord-mcp`
+does not expose them (it serves `dev_*` only). Integration tools use the native
+client when its auth check passes, else the def's MCP fallback from
+`~/.pi/agent/mcp.json`. For worktrees, use `git worktree` (the `worktree` skill).

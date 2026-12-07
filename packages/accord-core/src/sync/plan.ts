@@ -10,7 +10,9 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -25,14 +27,15 @@ import {
 } from "./convert.js";
 
 export type SyncAction =
-  | { kind: "link"; from: string; to: string }
+  /** `replace`: `to` is a dangling symlink to swap for the new target. */
+  | { kind: "link"; from: string; to: string; replace?: boolean }
   | { kind: "write"; path: string; content: string; mode?: number }
   | { kind: "skip"; path: string; reason: string }
   | { kind: "warn"; path: string; reason: string };
 
 export type SyncInputs = {
   home: string;
-  /** Extra skill source dirs (each holds <skill>/SKILL.md), e.g. pi skills + accord pi-skills. */
+  /** Extra skill source dirs (each holds <skill>/SKILL.md), e.g. pi skills + accord-skills. */
   skillSources: string[];
   /**
    * Also link sources into ~/.agents/skills (Codex reads it natively). Off by default:
@@ -50,11 +53,23 @@ function dirs(root: string): string[] {
     .map((e) => e.name);
 }
 
+/** Immediate subdirectories (following symlinks), e.g. pi's `agents/accord` group. */
+function subdirs(root: string): string[] {
+  return readdirSync(root, { withFileTypes: true })
+    .filter(
+      (e) => e.isDirectory() || (e.isSymbolicLink() && statSync(join(root, e.name)).isDirectory()),
+    )
+    .map((e) => e.name)
+    .sort();
+}
+
 function linkAction(from: string, to: string): SyncAction {
   try {
     const st = lstatSync(to);
     if (st.isSymbolicLink() && readlinkSync(to) === from)
       return { kind: "skip", path: to, reason: "already linked" };
+    // A symlink whose target is gone (skill moved) is stale, not foreign: relink it.
+    if (st.isSymbolicLink() && !existsSync(to)) return { kind: "link", from, to, replace: true };
     return {
       kind: "skip",
       path: to,
@@ -76,7 +91,8 @@ export function planSync(input: SyncInputs): SyncAction[] {
   for (const src of input.skillSources) {
     for (const name of dirs(src)) {
       const md = readFileSync(join(src, name, "SKILL.md"), "utf8");
-      const refs = findPiOnlyRefs(md);
+      // Skills that also document the `accord-tools run` route work outside pi; only flag the rest.
+      const refs = md.includes("accord-tools run") ? [] : findPiOnlyRefs(md);
       if (refs.length)
         actions.push({
           kind: "warn",
@@ -102,21 +118,62 @@ export function planSync(input: SyncInputs): SyncAction[] {
     .sort())
     actions.push(linkAction(join(canonical, name), join(claudeSkills, name)));
 
-  // 3. Subagents: pi agents/*.md → ~/.claude/agents
+  // Dangling links in ~/.claude/skills that no source provides any more: report, never delete.
+  if (existsSync(claudeSkills)) {
+    const planned = new Set(actions.flatMap((a) => (a.kind === "link" ? [a.to] : [])));
+    for (const name of readdirSync(claudeSkills).sort()) {
+      const p = join(claudeSkills, name);
+      if (planned.has(p) || !lstatSync(p).isSymbolicLink() || existsSync(p)) continue;
+      actions.push({
+        kind: "warn",
+        path: p,
+        reason: `dangling symlink -> ${readlinkSync(p)} (no source provides it; remove by hand)`,
+      });
+    }
+  }
+
+  // 3. Subagents: pi agents/*.md and agents/<group>/*.md → flat ~/.claude/agents
   const piAgents = join(home, ".config", "pi", "agent", "agents");
   if (existsSync(piAgents)) {
-    for (const f of readdirSync(piAgents).filter((n) => n.endsWith(".md"))) {
-      const agent = parsePiAgent(readFileSync(join(piAgents, f), "utf8"));
+    const sources = [piAgents, ...subdirs(piAgents).map((d) => join(piAgents, d))].flatMap((dir) =>
+      readdirSync(dir)
+        .filter((n) => n.endsWith(".md"))
+        .map((f) => ({ src: join(dir, f), f })),
+    );
+    const claimed = new Set<string>();
+    for (const { src, f } of sources) {
+      const agent = parsePiAgent(readFileSync(src, "utf8"));
       const target = join(home, ".claude", "agents", f);
+      if (claimed.has(f)) {
+        actions.push({
+          kind: "warn",
+          path: src,
+          reason: `duplicate agent file name ${f}`,
+        });
+        continue;
+      }
+      claimed.add(f);
       if (!agent) {
-        actions.push({ kind: "warn", path: join(piAgents, f), reason: "no parsable frontmatter" });
+        actions.push({
+          kind: "warn",
+          path: src,
+          reason: "no parsable frontmatter",
+        });
         continue;
       }
       if (existsSync(target) && !readFileSync(target, "utf8").includes(GENERATED_MARKER)) {
-        actions.push({ kind: "skip", path: target, reason: "exists (not generated)" });
+        actions.push({
+          kind: "skip",
+          path: target,
+          reason: "exists (not generated)",
+        });
         continue;
       }
-      actions.push({ kind: "write", path: target, content: toClaudeAgent(agent) });
+      actions.push({
+        kind: "write",
+        path: target,
+        content: toClaudeAgent(agent),
+      });
     }
   }
 
@@ -148,6 +205,7 @@ export function applySync(actions: SyncAction[]): void {
   for (const a of actions) {
     if (a.kind === "link") {
       mkdirSync(join(a.to, ".."), { recursive: true });
+      if (a.replace) unlinkSync(a.to);
       symlinkSync(a.from, a.to);
     } else if (a.kind === "write") {
       mkdirSync(join(a.path, ".."), { recursive: true });

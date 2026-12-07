@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "host": "pi",
+  "package": "@clive.shirley/accord-skills",
+  "assets": {
+    "skills": [
+      "brief",
+      "ci-debug",
+      "commit",
+      "crq-notify",
+      "doc-verify",
+      "pr",
+      "pr-review",
+      "reuse-scout",
+      "review",
+      "risk-checklist",
+      "workflow-retro",
+      "ste",
+      "verify",
+      "worktree"
+    ]
+  },
+  "requires": {
+    "pi_extensions": ["@clive.shirley/pi-subagent"],
+    "cli": ["accord-tools"],
+    "tools": ["subagent"],
+    "accord_tools": [
+      "git_commit_context",
+      "git_commit_execute",
+      "gh_pr_context",
+      "gh_pr_submit",
+      "gh_ci_context",
+      "repo_harness_context",
+      "repo_verify",
+      "git_worktree_resolve",
+      "git_review_context",
+      "git_review_tasks"
+    ],
+    "optional_tools_note": "crq-notify needs the Jira/Slack tools (accord-tools run atlassian-* / slack-*); set them up with /jira-setup and /slack-setup from pi-integrations"
+  }
+}

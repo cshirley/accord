@@ -1,7 +1,7 @@
 # Evidence-based workflow — gap plan alongside ASDLC-1
 
 Status: **in progress** (iteration 1 skills and core items done; pilot and deferred items open) · Subordinate to `docs/plans/evidence-stack-plan.md` on branch `wt/FEAT-ASDLC` ([PR #18](https://github.com/cshirley/accord/pull/18), `ASDLC-1`; not yet on `main`).
-Owner: skills (`packages/pi-skills`) and harness core for the loop budget.
+Owner: skills (`packages/accord-skills`) and harness core for the loop budget.
 
 This plan covers only what ASDLC-1 does **not**. It duplicates nothing in ASDLC-1.
 Where ASDLC-1 is the source of truth (commit grammar, evidence asset, contract PR0,
@@ -59,7 +59,7 @@ Session analysis of 461 pi sessions (regex heuristics; patterns, not audited cou
    `AGENTS.md ## Dev Harness`"; pi tools (`repo_verify`, `gh_pr_submit`) are optional.
 4. **Interim means removable.** Skills that ASDLC-1 will replace are marked
    `interim: true` and deleted or thinned when the matching feature ships.
-5. Modify only skills and agents that live in this repo (`packages/pi-skills`,
+5. Modify only skills and agents that live in this repo (`packages/accord-skills`,
    `packages/accord-assets`).
 
 ## 5. Deliverables
@@ -76,7 +76,7 @@ Session analysis of 461 pi sessions (regex heuristics; patterns, not audited cou
 
 | # | Skill | New/change | Behaviour |
 |---|-------|-----------|-----------|
-| B1 | `verify` | change | **Done:** `scripts/green.sh mark|check|show` records a content-based fingerprint of the working tree after a full green run; commit and PR skills call `check`. Tests in `packages/pi-skills/tests/green.test.ts`. |
+| B1 | `verify` | change | **Done:** `scripts/green.sh mark|check|show` records a content-based fingerprint of the working tree after a full green run; commit and PR skills call `check`. Tests in `packages/accord-skills/tests/green.test.ts`. |
 | B2 | `commit` | change | **Phase 1 done.** **Gate only until `commit-evidence` ships:** refuse if edits since last green verify (B1). No trailer or subject-format changes. Phase 2 (after `commit/commit-grammar.ts` lands): emit the ASDLC-1 subject and `Accord:` trailer; defer to the orchestrator when `stack.commits` is on. |
 | B3 | `pr` | change | **Phase 1 done.** `green.sh <mark|check> review` added; `review` marks on completion, `pr` checks verify and review and reports CI after every submit. **Gates only until `stack-compute`/`trunk-hardening` ship:** require recorded review for HEAD SHA (or explicit skip reason) and queue a CI check after submit. Phase 2: stack-aware base and retarget per §6.2 (record parent head SHA; merge main with auto-resolve rule; verify net diff; `gh pr edit --base`), aligned with ASDLC-1 task 37. |
 | B4 | `evidence-check` | new, interim | **Deferred.** Would parse a trailer format that is not built. Build only if `accord evidence` (ASDLC-1 task 9) slips; otherwise skip. |
@@ -85,7 +85,7 @@ Session analysis of 461 pi sessions (regex heuristics; patterns, not audited cou
 | B7 | `risk-checklist` | new | **Done.** `checklist.md` (9 domains), risk register, executive go/no-go summary. Regulation names are prompts; compliance owners confirm. |
 | B8 | `doc-verify` | new | **Done.** `scripts/doc-verify.py` (python3 stdlib): links, anchors, fences, dates, `verified-against`/`verified-paths` staleness, provenance tags, mermaid via `mmdc` when installed. It already caught a broken link in this plan. |
 | B9 | `review` / `pr-review` | change | Reuse compliance when a brief exists; stack-aware "mitigated by a later PR?" pass; apply ASDLC-1 `feature-knowledge` invariants once available. |
-| B10 | `worktree` | change | **Done:** pin step plus `scripts/wt-guard.sh where|inside|find`; tests in `packages/pi-skills/tests/wt-guard.test.ts`. Original intent: resolve worktree at session start and state CWD/ticket; confirm before edits outside it (G5). |
+| B10 | `worktree` | change | **Done:** pin step plus `scripts/wt-guard.sh where|inside|find`; tests in `packages/accord-skills/tests/wt-guard.test.ts`. Original intent: resolve worktree at session start and state CWD/ticket; confirm before edits outside it (G5). |
 
 ### C. Hooks (host-specific, call one script)
 
@@ -242,7 +242,7 @@ D4 (closing PR #18) proceeds in the ASDLC-1 ticket, not here.
 
 ## 8. Pilot and exit criteria
 
-**Measure with** `bun packages/pi-skills/scripts/session-retro.ts [--since YYYY-MM-DD]` (gates and adoption sections; order-aware per session).
+**Measure with** `bun packages/accord-skills/scripts/session-retro.ts [--since YYYY-MM-DD]` (gates and adoption sections; order-aware per session).
 
 **Baseline** (460 sessions dated before 2026-10-29; `session-retro.ts --until 2026-10-29`, before any of these skills were used):
 

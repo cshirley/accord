@@ -1,8 +1,16 @@
 import { spawn } from "node:child_process";
-import { loadAuth, refreshGoogleToken, saveAuth, setGoogleAuth } from "../auth.js";
-import { defineCommands } from "../framework.js";
-import { getMcpRegistry, mcpText } from "../mcp-registry.js";
-import { hasNativeGoogleAuth, makeGoogleRequest } from "../services/google.client.js";
+import {
+  loadAuth,
+  refreshGoogleToken,
+  saveAuth,
+  setGoogleAuth,
+} from "@clive.shirley/accord-integrations/src/auth.js";
+import { defineCommands } from "@clive.shirley/accord-integrations/src/framework.js";
+import { getMcpRegistry, mcpText } from "@clive.shirley/accord-integrations/src/mcp-registry.js";
+import {
+  hasNativeGoogleAuth,
+  makeGoogleRequest,
+} from "@clive.shirley/accord-integrations/src/services/google.client.js";
 
 function openUrl(url: string): void {
   const cmd =

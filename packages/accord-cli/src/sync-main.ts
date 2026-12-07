@@ -39,7 +39,7 @@ function main(argv: string[]): number {
   }
   const skillSources = [
     path.join(home, ".config", "pi", "agent", "skills"),
-    path.join(repoRoot, "packages", "pi-skills", "skills"),
+    path.join(repoRoot, "packages", "accord-skills", "skills"),
     ...extra,
   ];
   const actions = planSync({ home, skillSources, codex });

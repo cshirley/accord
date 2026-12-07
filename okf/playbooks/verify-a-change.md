@@ -56,5 +56,5 @@ Changes under `packages/accord-ci/` or `.github/actions/setup-accord/`: also run
 # Conventions
 
 - `const` over `let`; descriptive loop/index names.
-- Commit/PR via `pi-git` tools (`git_commit_*`, `gh_pr_*`) or `/commit`, `/pr` skills — not raw bash.
+- Commit/PR via `accord-git` tools (`git_commit_*`, `gh_pr_*`) or `/commit`, `/pr` skills — not raw bash.
 - Update docs (and this bundle + [log](/log.md)) when user-visible behaviour, CLI, schemas, or CI contracts change. Changing a file listed in a concept's `sources` means re-checking that concept.

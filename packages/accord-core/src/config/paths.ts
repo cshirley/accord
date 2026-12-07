@@ -23,9 +23,11 @@ export const PI_PKG_DIR = path.resolve(
   process.env.ACCORD_PI_PKG_DIR?.trim() || path.join(CORE_DIR, "../pi-accord"),
 );
 
-/** Standalone Pi skills package (`skills/*` SKILL.md trees). */
+/** Harness-neutral skills package (`skills/*` SKILL.md trees). */
 export const PI_SKILLS_PKG_DIR = path.resolve(
-  process.env.ACCORD_PI_SKILLS_DIR?.trim() || path.join(CORE_DIR, "../pi-skills"),
+  process.env.ACCORD_SKILLS_DIR?.trim() ||
+    process.env.ACCORD_PI_SKILLS_DIR?.trim() ||
+    path.join(CORE_DIR, "../accord-skills"),
 );
 
 /** @deprecated Prefer {@link ASSETS_DIR}. */

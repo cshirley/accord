@@ -5,7 +5,7 @@
  * progressive forms). Code blocks, inline code, tables, headings, and frontmatter are skipped.
  *
  * Usage: `bun scripts/validate-ste.ts [file ...]` (default: every `okf/**\/*.md` and
- * `packages/pi-skills/skills/**\/SKILL.md` that opts in). Exit 1 on any finding.
+ * `packages/accord-skills/skills/**\/SKILL.md` that opts in). Exit 1 on any finding.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -143,7 +143,10 @@ function lintFile(file: string): string[] {
 const args = process.argv.slice(2);
 const files = args.length
   ? args.map((arg) => resolve(arg))
-  : [...walk(join(repoRoot, "okf")), ...walk(join(repoRoot, "packages", "pi-skills", "skills"))];
+  : [
+      ...walk(join(repoRoot, "okf")),
+      ...walk(join(repoRoot, "packages", "accord-skills", "skills")),
+    ];
 const findings = files.flatMap(lintFile);
 if (findings.length) {
   console.error(`ste lint failed (${findings.length} finding(s)):`);

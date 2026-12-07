@@ -1,107 +1,8 @@
-# Tool Integrations
+# pi-integrations
 
-Declarative tool definitions for Jira, Slack, Gmail, and Calendar.
-Each tool is a single file exporting a `defineTool()` object.
-The framework handles registration, provider chain wiring, and formatting.
+pi setup and status commands for the [`accord-integrations`](../accord-integrations/README.md) tool defs.
 
-## Structure
-
-`packages/pi-integrations/src/` layout:
-
-```mermaid
-flowchart TB
-  subgraph core["Core"]
-    index["index.ts — register defs + commands"]
-    fw["framework.ts — defineTool, TypeBox, registration"]
-    auth["auth.ts — credential store"]
-    mcp["mcp-registry.ts — MCP client pool"]
-  end
-  subgraph defs["defs/ — one file per tool"]
-    jiraS["jira-search, jira-get — REST, Atlassian MCP fallback"]
-    g["gmail-*, calendar-events — OAuth, Google MCP fallback"]
-    slack["slack-*, inbox-unread — native REST"]
-    pre["preflight.ts — connectivity probe"]
-  end
-  subgraph svc["services/"]
-    jc["jira.client.ts"]
-    sc["slack.client.ts"]
-    gc["google.client.ts"]
-  end
-  subgraph cmd["commands/"]
-    jcmd["jira.commands.ts"]
-    scmd["slack.commands.ts"]
-    gcmd["google.commands.ts"]
-  end
-  index --> fw
-  index --> auth
-  index --> mcp
-  index --> defs
-  index --> cmd
-  defs --> svc
-```
-
-## Adding a New Tool
-
-Create one file in `defs/`, add its import to `index.ts`:
-
-```typescript
-// defs/my-tool.ts
-import { defineTool } from "../framework.js";
-
-export default defineTool({
-  name: "my-tool",
-  label: "My Tool",
-  description: "Does something useful",
-  params: { query: "string" },
-  progress: (p) => `Running: ${p.query}`,
-
-  async execute(p) {
-    const data = await callMyApi(p.query);
-    return data;
-  },
-
-  // Optional MCP fallback — omit if no MCP server
-  mcp: {
-    server: "my-server",
-    tool: "my_tool",
-    mapParams: (p) => ({ q: p.query }),
-    mapResult: (raw) => raw,
-  },
-
-  format(result) {
-    return { text: `Found ${result.length} items`, details: { result } };
-  },
-});
-```
-
-That's it. ~25 lines for a complete tool.
-
-## How It Works
-
-```mermaid
-flowchart TB
-  DT["defineTool({ params, execute, mcp?, format })"] --> FW["framework.ts converts"]
-  FW --> TB["TypeBox schema from params"]
-  FW --> REG["pi.registerTool(name, label, …)"]
-  FW --> ONU["onUpdate from progress"]
-  FW --> PC["Provider chain"]
-  PC --> NAT["native: auth.check → execute(params) → TResult"]
-  PC --> MCP["mcp: isAvailable → call server → mapResult → TResult"]
-  FW --> FMT["format(result) → content + details (once)"]
-```
-
-Both `execute()` and `mcp.mapResult()` return the same domain type.
-`format()` is called once, regardless of which provider succeeded.
-No duplicate formatting.
-
-## Error Handling
-
-When all providers fail:
-```
-[jira-search] all 2 providers failed:
-  • native: Jira API error (401): Unauthorized
-  • mcp:atlassian/searchJiraIssuesUsingJql: MCP server exited
-```
+This package registers no tools. The Jira, Slack and Google Workspace tools live in `accord-integrations`, and every harness runs them through the `accord-tools` CLI. This pi extension only adds the commands that store and check credentials.
 
 ## Setup
 
@@ -113,3 +14,9 @@ When all providers fail:
 /google-setup      # OAuth2 or handoff mode
 /google-status
 ```
+
+## Structure
+
+- `src/index.ts` — pi extension entry: registers the commands, resets the MCP pool on `session_shutdown`
+- `src/framework.ts` — `registerCommands()`: turns an accord-integrations `CommandSetDef` into pi commands
+- `src/commands/` — `jira.commands.ts`, `slack.commands.ts`, `google.commands.ts`
