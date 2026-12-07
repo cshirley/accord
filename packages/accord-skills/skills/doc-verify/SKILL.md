@@ -1,6 +1,6 @@
 ---
 name: doc-verify
-description: Check research, plan and design documents before sharing them — broken links, wrong or future dates, stale evidence, unclosed code fences, mermaid syntax, and claim provenance. Use when a markdown document is drafted, moved between repos, reviewed against changed code, or the user asks to verify that findings still hold.
+description: "Check markdown docs before sharing: broken links, wrong dates, stale evidence, code fences, mermaid, claim provenance. Use after drafting, moving or re-checking a doc."
 ---
 
 # Doc verify

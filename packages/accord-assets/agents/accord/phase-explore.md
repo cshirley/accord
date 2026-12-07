@@ -1,6 +1,6 @@
 ---
 name: phase-explore
-description: "Search the codebase for files, symbols, and reuse candidates relevant to a task or investigation. Returns structured pointers without carrying source contents back into the orchestrator context."
+description: "Find files, symbols and reuse candidates for a task; return pointers, not source."
 tier: workhorse
 tools:
   read: true

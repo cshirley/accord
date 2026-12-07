@@ -1,6 +1,7 @@
 ---
 name: ste
 description: "Write or rewrite procedures, warnings, error messages, playbooks, and handoff text in ASD-STE100 Simplified Technical English. Use when the user asks for STE, simplified English, unambiguous procedure text, or when editing a file marked `style: ste`."
+disable-model-invocation: true
 ---
 
 # Simplified Technical English (ASD-STE100 subset)

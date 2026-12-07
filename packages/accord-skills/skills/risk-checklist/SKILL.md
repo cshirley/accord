@@ -1,6 +1,6 @@
 ---
 name: risk-checklist
-description: Run a structured risk review for a change, launch or research document — data and PHI/PII handling, jurisdiction and residency, security, failure modes, rollback, observability — and produce a risk register plus an executive go/no-go summary. Use when work touches health or personal data, a new region or partner, production rollout, or when the user asks what risks or gaps were missed.
+description: "Risk review (PHI/PII, residency, security, failure modes, rollback, observability) producing a risk register and go/no-go summary. Use for health/personal data, new regions or partners, prod rollouts, or 'what did we miss?'."
 ---
 
 # Risk checklist

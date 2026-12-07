@@ -1,6 +1,6 @@
 ---
 name: phase-verify-acceptance
-description: "Map every spec acceptance criterion to evidence (test, file:line, lint rule, command) and persist docs/dev/<ID>/verify.json conforming to verify-schema.json. Marks pass / fail / partial / not_verified per AC; derives gap + suggested_action for anything short of pass. Runs the full verification.commands preflight before per-AC analysis, runs each cited test by name, greps for stubs, and exercises negative-path and env-startup ACs."
+description: "Map each spec AC to evidence and write docs/dev/<ID>/verify.json."
 tier: workhorse
 tools:
   read: true

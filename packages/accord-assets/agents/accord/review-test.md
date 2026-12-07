@@ -1,6 +1,6 @@
 ---
 name: review-test
-description: "Adversarial test review — actively attempts to devise wrong implementations that would pass the test suite. Runs in two modes: pre-impl (tests exist, no production code) or post-impl (tests green against real code)."
+description: "Adversarial test review: find wrong implementations that would still pass."
 tier: reasoning
 thinking: xhigh
 tools:

@@ -1,6 +1,6 @@
 ---
 name: phase-gaps
-description: "Read the verify JSON and create one Jira Task per gap under the spec's parent epic — each linked back to the spec's own ticket. Two-round — round 1 proposes candidates; round 2 creates the approved ones. Resumable per ticket."
+description: "Turn verify.json gaps into Jira Tasks under the spec epic (propose, then create)."
 tier: lightweight
 tools:
   read: true

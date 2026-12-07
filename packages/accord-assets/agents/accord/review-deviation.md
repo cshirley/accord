@@ -1,6 +1,6 @@
 ---
 name: review-deviation
-description: "Classify a plan deviation emitted by phase-code as mechanical (silently update plan) or architectural (block until spec/plan re-reviewed or the engineer explicitly accepts). Enforces: no guidance[].source=\"as-built\" lands in the plan without going through this gate."
+description: "Classify a phase-code plan deviation as mechanical or architectural."
 tier: workhorse
 thinking: high
 tools:

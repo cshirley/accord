@@ -1,6 +1,6 @@
 ---
 name: brief
-description: Agree the problem, scope and key decisions with the user before building — a short alignment conversation that produces docs/dev/<ID>/brief.md, using a synthetic ADHOC id when there is no tracker ticket. Use when starting ad-hoc or ambiguous work, when the request is a short sentence with many open choices, or when the user says brief, align or scope.
+description: "Agree problem, scope and key decisions before building; writes docs/dev/<ID>/brief.md. Use for ad-hoc or ambiguous work, or when the user says brief, align or scope."
 ---
 
 # Brief

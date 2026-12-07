@@ -1,6 +1,6 @@
 ---
 name: phase-align
-description: "Multi-turn collaborative problem framing — the pipeline entry point for implement flows. Delegates to phase-gather for external context, explores the codebase, then builds shared understanding through a reflect→probe→check cycle. Always produces a problem brief (Markdown) that grounds all downstream phases."
+description: "Pipeline entry: frame the problem with the user (reflect, probe, check) and write the problem brief."
 tier: reasoning
 tools:
   read: true

@@ -1,6 +1,6 @@
 ---
 name: phase-code
-description: "Implement production code for a single plan task — tests already exist (written by phase-test in a separate context). Makes tests green, verifies types pass. Emits events for escalations, deviations, test issues, and review requests."
+description: "Implement one plan task against existing tests until green and type-clean."
 tier: workhorse
 tools:
   read: true

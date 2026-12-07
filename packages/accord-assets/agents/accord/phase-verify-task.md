@@ -1,6 +1,6 @@
 ---
 name: phase-verify-task
-description: "Per-AC verification gate: after review-code for every implementation task, and as the whole pipeline for verify-only plan tasks. No test writing and no implementation — run the task's tests / verify steps and return pass|fail evidence per acceptance criterion."
+description: "Run a task's tests/verify steps; return pass|fail evidence per AC."
 tier: workhorse
 tools:
   read: true

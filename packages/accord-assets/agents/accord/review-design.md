@@ -1,6 +1,6 @@
 ---
 name: review-design
-description: "Review a design document / ADR — challenge reasoning, verify citations, surface gaps and unexamined alternatives."
+description: "Challenge a design doc/ADR: reasoning, citations, gaps, alternatives."
 tier: workhorse
 thinking: high
 tools:

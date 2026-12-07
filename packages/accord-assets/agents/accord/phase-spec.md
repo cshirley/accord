@@ -1,6 +1,6 @@
 ---
 name: phase-spec
-description: "Multi-turn spec interview agent. Given gathered context + prior draft + new answers, either return the next batch of questions (status=needs_input) or finalise docs/dev/<ID>/spec.json plus harness-generated spec.md (status=done). Orchestrator mediates the user conversation — agent never talks to the user directly."
+description: "Multi-turn spec interview: return questions or finalise docs/dev/<ID>/spec.json."
 tier: reasoning
 tools:
   read: true

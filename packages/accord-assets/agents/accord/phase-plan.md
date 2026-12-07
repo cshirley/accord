@@ -1,6 +1,6 @@
 ---
 name: phase-plan
-description: "Multi-turn plan agent. Given a JSON spec + reuse findings + prior draft + new answers, either return guidance questions (status=needs_input) or finalise docs/dev/<ID>/plan.json (status=done). Orchestrator mediates the user conversation."
+description: "Multi-turn: turn spec + reuse findings into docs/dev/<ID>/plan.json, or return questions."
 tier: reasoning
 tools:
   read: true

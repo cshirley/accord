@@ -1,6 +1,6 @@
 ---
 name: review-investigation
-description: "Challenge an investigation's hypotheses — anti-anchoring, citation check, alternative explanations. Fires after phase-hypothesise and before committing to a root cause."
+description: "Challenge investigation hypotheses before committing to a root cause."
 tier: workhorse
 thinking: high
 tools:

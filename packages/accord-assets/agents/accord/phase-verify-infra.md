@@ -1,6 +1,6 @@
 ---
 name: phase-verify-infra
-description: "Validate Infrastructure-as-Code changes by running the tool's preview mode (terraform plan, helm template, pulumi preview, cdk diff). Never applies. Returns resource counts and the raw preview for engineer review."
+description: "Preview IaC changes (terraform plan, helm template, cdk diff); never applies."
 tier: workhorse
 tools:
   read: true

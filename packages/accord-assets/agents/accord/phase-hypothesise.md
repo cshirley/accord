@@ -1,6 +1,6 @@
 ---
 name: phase-hypothesise
-description: "Propose 3+ diverse hypotheses for an investigation given gathered context. Ranked by likelihood; each hypothesis includes how to test it. Anti-anchoring — always generate multiple before committing to one."
+description: "Propose 3+ ranked hypotheses for an investigation, each with a test."
 tier: reasoning
 tools:
   read: true

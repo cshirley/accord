@@ -1,6 +1,6 @@
 ---
 name: phase-gather
-description: "Gather upstream context for a work item — fetch the ticket from the configured tracker, enrich with supplementary sources (Slack, Docs, Confluence, etc.), cache enrichment content to disk, and emit a compact summary with cache references. Downstream phases read full content on demand."
+description: "Fetch the ticket plus Slack/Docs/Confluence context, cache it, return a compact summary."
 tier: workhorse
 tools:
   read: true

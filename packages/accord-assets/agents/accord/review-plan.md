@@ -1,6 +1,6 @@
 ---
 name: review-plan
-description: "Plan review — mechanical checks (AC coverage, reuse usage, TDD ordering, constraint honoring) and architectural judgement in a single pass."
+description: "Review a plan: AC coverage, reuse, TDD order, constraints, architecture."
 tier: reasoning
 thinking: high
 tools:

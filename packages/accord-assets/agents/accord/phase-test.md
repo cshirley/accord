@@ -1,6 +1,6 @@
 ---
 name: phase-test
-description: "Write tests for a single plan task — spec-driven TDD test authoring in a clean context, isolated from implementation. Writes tests, confirms they fail (RED), and returns test file paths for the implementation agent."
+description: "Write failing (RED) tests for one plan task, isolated from implementation."
 tier: workhorse
 tools:
   read: true

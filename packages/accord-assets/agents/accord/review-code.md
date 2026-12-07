@@ -1,6 +1,6 @@
 ---
 name: review-code
-description: "Correctness, complexity, performance, code quality, observability, API/behavioral compatibility, migration safety, existing-pattern consistency, and plan-drift review of a diff. Single-pass. Read-only. Security → review-security; test adequacy → review-test."
+description: "Read-only diff review: correctness, complexity, performance, compatibility, plan drift."
 tier: workhorse
 thinking: xhigh
 tools:

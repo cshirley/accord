@@ -1,6 +1,6 @@
 ---
 name: reuse-scout
-description: Before building, find existing code, patterns and conventions to reuse in this repo and its sibling repos, and report them with a fit label (use as-is, extend, compose with, partial match). Use before planning or coding a new helper, client, config, ID scheme, cache or error handling, or when the user asks whether something already exists.
+description: "Find existing code and patterns to reuse in this repo and sibling repos, with a fit label. Use before building a new helper, client, config, cache or error handling, or when asked if something exists."
 ---
 
 # Reuse scout
