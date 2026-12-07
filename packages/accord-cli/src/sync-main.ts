@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 /**
- * accord-sync — make pi skills, subagents and MCP config usable from Claude Code / Codex.
+ * accord-sync — make pi skills, subagents and MCP config usable from Claude Code / Codex / Copilot.
  *
  *   accord-sync [--apply] [--json] [--home <dir>] [--skills <dir>]... [--agents a,b]
  *
  * Dry run by default. Symlinks skills into ~/.claude/skills (--codex: also ~/.agents/skills;
  * pi scans that dir too, so expect name-collision warnings there),
  * generates ~/.claude/agents/*.md (DEFAULT_CLAUDE_AGENTS, or --agents; stale generated ones
- * are removed), and writes ~/.agents/generated/mcp.{claude.json,codex.toml}.
+ * are removed), generates the default agents in $COPILOT_HOME/agents (or ~/.copilot/agents),
+ * and writes ~/.agents/generated/mcp.{claude.json,codex.toml}.
  * Never overwrites real files; never edits ~/.claude.json or ~/.codex/config.toml.
  */
 
@@ -49,7 +50,14 @@ function main(argv: string[]): number {
     path.join(repoRoot, "packages", "accord-skills", "skills"),
     ...extra,
   ];
-  const actions = planSync({ home, skillSources, codex, claudeAgents });
+  const copilotHome = process.env.COPILOT_HOME ? path.resolve(process.env.COPILOT_HOME) : undefined;
+  const actions = planSync({
+    home,
+    skillSources,
+    codex,
+    claudeAgents,
+    copilotHome,
+  });
   if (apply) applySync(actions);
   if (json) {
     console.log(JSON.stringify({ applied: apply, actions }, null, 2));

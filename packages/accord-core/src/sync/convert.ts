@@ -15,6 +15,16 @@ const CLAUDE_TOOL: Record<string, string> = {
   edit: "Edit",
 };
 
+const COPILOT_TOOL: Record<string, string> = {
+  read: "read",
+  grep: "search",
+  find: "search",
+  ls: "search",
+  bash: "shell",
+  write: "edit",
+  edit: "edit",
+};
+
 /** pi `tier` (see subagent.json profiles) → Claude Code agent `model` alias. */
 const CLAUDE_MODEL: Record<string, string> = {
   reasoning: "opus",
@@ -83,6 +93,21 @@ export function toClaudeAgent(agent: PiAgent): string {
     ...(tools.length ? [`tools: ${tools.join(", ")}`] : []),
     ...(model ? [`model: ${model}`] : []),
     ...(effort ? [`effort: ${effort}`] : []),
+    "---",
+    GENERATED_MARKER,
+    "",
+    agent.body,
+    "",
+  ].join("\n");
+}
+
+export function toCopilotAgent(agent: PiAgent): string {
+  const tools = [...new Set(agent.tools.map((tool) => COPILOT_TOOL[tool]).filter(Boolean))];
+  return [
+    "---",
+    `name: ${JSON.stringify(agent.name)}`,
+    `description: ${JSON.stringify(agent.description)}`,
+    `tools: ${JSON.stringify(tools)}`,
     "---",
     GENERATED_MARKER,
     "",

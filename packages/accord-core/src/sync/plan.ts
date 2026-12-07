@@ -24,6 +24,7 @@ import {
   toClaudeAgent,
   toClaudeMcp,
   toCodexToml,
+  toCopilotAgent,
 } from "./convert.js";
 
 export type SyncAction =
@@ -50,6 +51,10 @@ export type SyncInputs = {
    * needed there because `accord drive` passes agent files to `claude --system-prompt`.
    */
   claudeAgents?: readonly string[];
+  /** Personal Copilot directory; defaults to ~/.copilot. */
+  copilotHome?: string;
+  /** Agents to generate for Copilot; defaults to the interactive skill-spawned set. */
+  copilotAgents?: readonly string[];
 };
 
 /** Agents that skills spawn in general work (`review`, `pr-review`, `reuse-scout`). */
@@ -206,6 +211,59 @@ export function planSync(input: SyncInputs): SyncAction[] {
           reason: "generated agent not in claudeAgents",
         });
       }
+    }
+
+    const copilotAgents = join(input.copilotHome ?? join(home, ".copilot"), "agents");
+    const copilotWanted = new Set(input.copilotAgents ?? DEFAULT_CLAUDE_AGENTS);
+    const copilotClaimed = new Set<string>();
+    const existing = new Set(existsSync(copilotAgents) ? readdirSync(copilotAgents) : []);
+    for (const { src, f } of sources) {
+      if (!copilotWanted.has(f.slice(0, -".md".length))) continue;
+      if (copilotClaimed.has(f)) {
+        actions.push({
+          kind: "warn",
+          path: src,
+          reason: `duplicate agent file name ${f}`,
+        });
+        continue;
+      }
+      copilotClaimed.add(f);
+      const agent = parsePiAgent(readFileSync(src, "utf8"));
+      if (!agent?.description) {
+        actions.push({
+          kind: "warn",
+          path: src,
+          reason: "missing name or description",
+        });
+        continue;
+      }
+      const target = join(copilotAgents, f);
+      if (
+        existing.has(f) &&
+        (!lstatSync(target).isFile() || !readFileSync(target, "utf8").includes(GENERATED_MARKER))
+      ) {
+        actions.push({
+          kind: "skip",
+          path: target,
+          reason: "exists (not generated regular file)",
+        });
+        continue;
+      }
+      actions.push({
+        kind: "write",
+        path: target,
+        content: toCopilotAgent(agent),
+      });
+    }
+    for (const f of [...existing].sort()) {
+      const p = join(copilotAgents, f);
+      if (!f.endsWith(".md") || copilotClaimed.has(f) || !lstatSync(p).isFile()) continue;
+      if (!readFileSync(p, "utf8").includes(GENERATED_MARKER)) continue;
+      actions.push({
+        kind: "remove",
+        path: p,
+        reason: "generated agent not in copilotAgents",
+      });
     }
   }
 

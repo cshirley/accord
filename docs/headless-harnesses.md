@@ -10,11 +10,15 @@ harness, and CI, uses the same capabilities through these CLIs:
 | `accord-notify "<msg>"` / `hook claude` | OSC 9 terminal notification, tmux-aware | 0 |
 | `gdoc-md <url\|id> [-o out.md] [--json]` | Google Doc to Markdown | 0, 1 error, 64 usage |
 | `accord-morning run\|briefing\|email` | Daily briefing, journal, weekly objectives email (draft unless `--send`) | 0, 1 error, 64 usage |
-| `accord-sync [--apply] [--codex] [--agents a,b]` | Link pi skills, generate Claude agents (skill-spawned set by default; prunes stale generated ones) and MCP snippets | 0 |
+| `accord-sync [--apply] [--codex] [--agents a,b]` | Link skills for Claude, generate Claude and Copilot agents (skill-spawned set by default; prunes stale generated ones) and MCP snippets. `--agents` selects Claude agents only. | 0 |
 | `accord-tools list\|describe\|run` | git/gh/Jira/Slack/Google tool defs as JSON | 0, 1 tool error, 64 usage |
 
 Install locally with `bun run install:shim` (installs all shims to `~/.local/bin`).
 In CI, run the entry files directly: `bun packages/accord-cli/src/guardrail-main.ts ...`.
+
+Copilot agents go to `$COPILOT_HOME/agents` (default `~/.copilot/agents`).
+Register Accord skills for Copilot with
+`copilot skill add /path/to/accord/packages/accord-skills/skills`.
 
 ## Claude Code
 
