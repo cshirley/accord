@@ -55,7 +55,8 @@ State the base branch, shard count and skipped files to the user. Stop if it ret
 Run them as **single-agent subagent calls, keeping 4 in flight**: a rolling pool, not batches of 4. When a task finishes, start the next at once, so one slow task never idles the other slots. For each task:
 
 - **Agent:** the task's `agent` (`review-code`, `review-security`, `review-test`, installed by `accord-sync --apply`). If it is unknown, stop and ask the user to install it; do not substitute a general-purpose agent.
-- **Model:** the task's `model` when it has one, else the session's own (see below). If your harness takes model aliases, map an id containing `opus` → `opus`, `sonnet` → `sonnet`, `haiku` → `haiku`; a model your harness cannot run → the session's model, noted in the summary. Use high thinking where the harness has a setting.
+- **Model:** the task's `model` when it has one, else the session's own (see below). If your harness takes model aliases, map an id containing `opus` → `opus`, `sonnet` → `sonnet`, `haiku` → `haiku`; a model your harness cannot run → the session's model, noted in the summary.
+- **Effort:** size it to the whole PR's changed lines (`additions + deletions`) and file count: ≤ 100 lines and ≤ 3 files → `medium`; ≤ 500 lines → `high`; larger → `high` for `review-test`, agent default for the rest. `review-security` never goes below `high` and keeps its default on auth, payment, secrets, crypto or permission paths. `effort=<level>` in the args overrides for every task. Claude Code: the Agent tool's `effort` parameter (this skill is the explicit instruction that permits it). pi: the subagent tool's `thinking` parameter. No per-call setting: skip. State the level in the summary.
 - **Prompt:** first line `Work in <task cwd> (PR head worktree). Use absolute paths under it.`, then the task text unchanged. Subagents may start in the session directory, so the line is required.
 - **Harness gotcha:** spawn each task as its own call. A batched parallel mode that returns only a one-line preview per agent (pi `subagent` `tasks[]`) loses the return packet.
 
@@ -74,6 +75,11 @@ Run **`pr_review_report`** with `temp_dir` and `results_json` (the collected arr
 Re-run a shard once if its agent failed or missed files. Treat anything still missed as not reviewed, never as clean.
 
 Optionally run one cross-shard `review-code` task with the manifest and the merged findings, asking only for interactions between shards (callers and callees, shared state, invariants spanning files). Add its findings.
+
+Before showing it, apply two filters to the report and the comments you will post (the agents themselves stay uncapped):
+
+- **Evidence gate.** A critical or warning whose `evidence` has no concrete failure scenario (inputs or state → wrong output or crash) becomes a suggestion marked `(unproven)`. A suggestion whose `recommendation` states no concrete cost (duplicate logic, extra I/O, harder to read, etc.) is dropped.
+- **Finding cap.** Post at most **15** comments by default (`max-findings=<n|all>` overrides). Over the cap, drop suggestions first, then warnings reported by fewest runs; **never drop a critical**. Say `N lower-severity findings omitted` in the summary and list them, one line each, in the report shown to the user so they can promote any.
 
 Show the report to the user before posting.
 

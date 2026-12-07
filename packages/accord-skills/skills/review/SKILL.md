@@ -99,6 +99,21 @@ Briefs are standalone (no spec/plan). Reviewers read `diff_path` on disk — nev
 
 Spawn reviewers as in [Invocation](#invocation). Filter `git_review_tasks` output by `agent` name — never spawn `review-test` before test output exists.
 
+### Reviewer effort by diff size
+
+Small diffs do not need the agents' default `xhigh` thinking. Count changed lines (`+`/`-` lines in `diff_path`, excluding `+++`/`---` headers) and files (`file_list`), then pick a level per subagent call:
+
+| Diff | Effort |
+| --- | --- |
+| ≤ 100 changed lines and ≤ 3 files | `medium` |
+| ≤ 500 changed lines | `high` |
+| Larger | agent default (omit the override) |
+
+- `review-security` never goes below `high`, and keeps its default when any path touches auth, payment, secrets, crypto or permissions.
+- The user can force a level with `effort=<low|medium|high|xhigh|max>` in the args; it overrides the table for every reviewer.
+- Claude Code: pass the level as the Agent tool's `effort` parameter (this skill is the explicit instruction that permits it). pi: pass it as the subagent tool's `thinking` parameter. Harnesses with no per-call setting: skip; agents run at their default.
+- Say the chosen level in the report footer (`Reviewer effort: medium (42 lines, 2 files)`).
+
 ### When `has_test_files` is false
 
 1. Run **`git_review_tasks`** with `diff_path`, `source`, `file_list` (omit `test_output`).
@@ -171,10 +186,13 @@ Simplification opportunities: N
 Quality issues: N
 Security issues: N
 Test quality issues: N
+Reviewer effort: <level> (<lines> lines, <files> files)
 ```
 
 - If `review-test` did not run, **omit** the Test Quality section and set test quality issues to **0**.
 - Empty severity sections: `(none)`.
+- **Evidence gate.** For Critical and Warning findings, show the failure scenario from `evidence` on an indented line under the bullet (`  Fails when: <inputs/state → wrong output/crash>`). A Critical or Warning with no concrete scenario moves to Suggestions, marked `(unproven)`. A Suggestion with no stated cost in `recommendation` (duplicate logic, extra I/O, harder to read, etc.) is dropped.
+- **Finding cap.** Show at most **15** findings across Critical/Warnings/Suggestions (default; the user can pass `max-findings=<n|all>`). When over the cap, drop Suggestions first, then Warnings, lowest-confidence first; **never drop a Critical**. Add `N lower-severity findings omitted (max-findings=all to show).` under the last section. Footer counts still count every finding.
 - Footer counts: suggestions → simplification; critical + warning → quality; security/test counts exclude suggestion-severity items from those agents.
 - Delete `details.temp_dir` after synthesis.
 

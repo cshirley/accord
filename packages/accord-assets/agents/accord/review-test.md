@@ -287,6 +287,8 @@ Key content expectations:
 
 - Each new finding: `severity`, `ac_id` (from `requirement_map`), optional `tc_id`, `file`, `line`, `issue`, `evidence`, `recommendation` (specific test or setup to add). Use `also_affects` when it spans ACs.
 - Optional `category` (`adversarial`, `assertion`, `inventory`, `fixture`).
+- Every `warning`/`critical` states its **failure scenario** in `evidence`: the wrong implementation (or regression) and why the suite stays green. If you cannot name one, it is a `suggestion`.
+- Every `suggestion` states its **concrete cost today** in `recommendation` (which bug class slips through, what a reader of the test cannot tell). Drop it if there is none.
 - Retry rounds: `rechecks[]` covering every ledger finding.
 - `verdict: "clean"` only when Checks 0–9 find no exploitable gaps.
 
