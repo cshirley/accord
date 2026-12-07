@@ -30,6 +30,8 @@ export type SyncAction =
   /** `replace`: `to` is a dangling symlink to swap for the new target. */
   | { kind: "link"; from: string; to: string; replace?: boolean }
   | { kind: "write"; path: string; content: string; mode?: number }
+  /** Delete a generated file (carries GENERATED_MARKER) that is no longer wanted. */
+  | { kind: "remove"; path: string; reason: string }
   | { kind: "skip"; path: string; reason: string }
   | { kind: "warn"; path: string; reason: string };
 
@@ -42,7 +44,21 @@ export type SyncInputs = {
    * pi also scans that dir, so it would see each skill twice and log name collisions.
    */
   codex?: boolean;
+  /**
+   * Agent names (file name without `.md`) to generate into ~/.claude/agents. Defaults to
+   * DEFAULT_CLAUDE_AGENTS: the agents interactive skills spawn. Pipeline agents are not
+   * needed there because `accord drive` passes agent files to `claude --system-prompt`.
+   */
+  claudeAgents?: readonly string[];
 };
+
+/** Agents that skills spawn in general work (`review`, `pr-review`, `reuse-scout`). */
+export const DEFAULT_CLAUDE_AGENTS: readonly string[] = [
+  "phase-explore",
+  "review-code",
+  "review-security",
+  "review-test",
+];
 
 function dirs(root: string): string[] {
   if (!existsSync(root)) return [];
@@ -140,8 +156,11 @@ export function planSync(input: SyncInputs): SyncAction[] {
         .filter((n) => n.endsWith(".md"))
         .map((f) => ({ src: join(dir, f), f })),
     );
+    const wanted = new Set(input.claudeAgents ?? DEFAULT_CLAUDE_AGENTS);
+    const claudeAgents = join(home, ".claude", "agents");
     const claimed = new Set<string>();
     for (const { src, f } of sources) {
+      if (!wanted.has(f.slice(0, -".md".length))) continue;
       const agent = parsePiAgent(readFileSync(src, "utf8"));
       const target = join(home, ".claude", "agents", f);
       if (claimed.has(f)) {
@@ -174,6 +193,19 @@ export function planSync(input: SyncInputs): SyncAction[] {
         path: target,
         content: toClaudeAgent(agent),
       });
+    }
+    // Generated agents no longer wanted: remove ours, never hand-written files.
+    if (existsSync(claudeAgents)) {
+      for (const f of readdirSync(claudeAgents).sort()) {
+        const p = join(claudeAgents, f);
+        if (!f.endsWith(".md") || claimed.has(f) || !lstatSync(p).isFile()) continue;
+        if (!readFileSync(p, "utf8").includes(GENERATED_MARKER)) continue;
+        actions.push({
+          kind: "remove",
+          path: p,
+          reason: "generated agent not in claudeAgents",
+        });
+      }
     }
   }
 
@@ -210,6 +242,8 @@ export function applySync(actions: SyncAction[]): void {
     } else if (a.kind === "write") {
       mkdirSync(join(a.path, ".."), { recursive: true });
       writeFileSync(a.path, a.content, { mode: a.mode ?? 0o644 });
+    } else if (a.kind === "remove") {
+      unlinkSync(a.path);
     }
   }
 }

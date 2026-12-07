@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applySync,
+  DEFAULT_CLAUDE_AGENTS,
   findPiOnlyRefs,
   parsePiAgent,
   planSync,
@@ -75,7 +76,7 @@ describe("planSync/applySync", () => {
   }
   test("links skills to Claude only by default; idempotent", () => {
     const { home, skills } = fixture();
-    const input = { home, skillSources: [skills] };
+    const input = { home, skillSources: [skills], claudeAgents: ["default"] };
     applySync(planSync(input));
     expect(readlinkSync(join(home, ".claude/skills/rfc"))).toBe(join(skills, "rfc"));
     expect(() => readlinkSync(join(home, ".agents/skills/rfc"))).toThrow();
@@ -93,7 +94,7 @@ describe("planSync/applySync", () => {
     const { home, skills } = fixture();
     mkdirSync(join(home, ".claude/agents"), { recursive: true });
     writeFileSync(join(home, ".claude/agents/default.md"), "mine");
-    applySync(planSync({ home, skillSources: [skills] }));
+    applySync(planSync({ home, skillSources: [skills], claudeAgents: ["default"] }));
     expect(readFileSync(join(home, ".claude/agents/default.md"), "utf8")).toBe("mine");
   });
   test("flattens grouped agents; first file name wins on collision", () => {
@@ -105,7 +106,11 @@ describe("planSync/applySync", () => {
       agentMd.replace("name: default", "name: review-code").replace("workhorse", "reasoning"),
     );
     writeFileSync(join(group, "default.md"), agentMd.replace("You do things.", "dup"));
-    const actions = planSync({ home, skillSources: [skills] });
+    const actions = planSync({
+      home,
+      skillSources: [skills],
+      claudeAgents: ["default", "review-code"],
+    });
     applySync(actions);
     const out = readFileSync(join(home, ".claude/agents/review-code.md"), "utf8");
     expect(out).toContain("name: review-code");
@@ -114,6 +119,34 @@ describe("planSync/applySync", () => {
       "You do things.",
     );
     expect(actions.some((a) => a.kind === "warn" && a.reason?.includes("duplicate"))).toBe(true);
+  });
+  test("generates only DEFAULT_CLAUDE_AGENTS by default", () => {
+    const { home, skills } = fixture();
+    const group = join(home, ".config/pi/agent/agents/accord");
+    mkdirSync(group, { recursive: true });
+    for (const name of ["review-code", "phase-plan"])
+      writeFileSync(join(group, `${name}.md`), agentMd.replace("name: default", `name: ${name}`));
+    applySync(planSync({ home, skillSources: [skills] }));
+    expect(DEFAULT_CLAUDE_AGENTS).toContain("review-code");
+    expect(existsSync(join(home, ".claude/agents/review-code.md"))).toBe(true);
+    expect(existsSync(join(home, ".claude/agents/phase-plan.md"))).toBe(false);
+    expect(existsSync(join(home, ".claude/agents/default.md"))).toBe(false);
+  });
+  test("removes generated agents dropped from claudeAgents; keeps hand-written ones", () => {
+    const { home, skills } = fixture();
+    applySync(planSync({ home, skillSources: [skills], claudeAgents: ["default"] }));
+    writeFileSync(join(home, ".claude/agents/mine.md"), "hand-written");
+    const actions = planSync({
+      home,
+      skillSources: [skills],
+      claudeAgents: [],
+    });
+    expect(actions.filter((a) => a.kind === "remove").map((a) => a.path)).toEqual([
+      join(home, ".claude/agents/default.md"),
+    ]);
+    applySync(actions);
+    expect(existsSync(join(home, ".claude/agents/default.md"))).toBe(false);
+    expect(readFileSync(join(home, ".claude/agents/mine.md"), "utf8")).toBe("hand-written");
   });
   test("relinks a dangling skill link; reports orphans; keeps foreign links", () => {
     const { home, skills } = fixture();
