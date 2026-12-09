@@ -68,6 +68,7 @@ sources:
 | `ACCORD_ASSETS_DIR` (deprecated `ACCORD_HARNESS_PKG_DIR`) | `packages/accord-assets` |
 | `ACCORD_PI_PKG_DIR` | `packages/pi-accord` |
 | `ACCORD_SKILLS_DIR` (deprecated `ACCORD_PI_SKILLS_DIR`) | `packages/accord-skills` |
+| `ACCORD_WT_ROOT` | `~/src/.wt` (ticket roots for the worktree skill's `wt-new.sh`: `<root>/<TICKET>/<repo>`) |
 
 # CI (accord-ci)
 
