@@ -13,13 +13,19 @@
 # Options:
 #   --base <ref>     start point for a new branch (default: origin/HEAD, else origin/main, else HEAD)
 #   --no-fetch       do not `git fetch origin` first
+#   --install        install dependencies even for an existing branch or a --base start point
 #   --no-install     skip dependency install
 #   --no-copy        skip copying ignored files
 #   --verify <cmd>   run <cmd> with bash in each new worktree and record pass/fail
 #
 # Copied files: patterns in <main>/.worktreeinclude (gitignore syntax) if present, else `.env*`
 # and `.envrc`. Only untracked, git-ignored files are copied, never anything under node_modules,
-# and existing files in the worktree are not overwritten.
+# and existing files in the worktree are not overwritten. A file is copied only when the worktree's
+# own .gitignore also ignores it, only as a regular file, and never through a symlinked directory.
+#
+# Install runs package-manager lifecycle scripts from the checked-out tree, so by default it runs
+# only for a new branch started from the default base. For an existing branch or a --base start
+# point it is skipped unless --install is given.
 #
 # An existing worktree for <branch> at the target path is reused. Any other existing path, or a
 # branch already checked out elsewhere, is an error: nothing is removed or forced.
@@ -29,15 +35,16 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: wt-new.sh [--base REF] [--no-fetch] [--no-install] [--no-copy] [--verify CMD] <ticket> <branch> <repo>..." >&2
+  echo "usage: wt-new.sh [--base REF] [--no-fetch] [--install|--no-install] [--no-copy] [--verify CMD] <ticket> <branch> <repo>..." >&2
   exit 64
 }
 
-base_ref="" fetch=1 install=1 copy=1 verify_cmd=""
+base_ref="" fetch=1 install=auto copy=1 verify_cmd=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) [[ $# -ge 2 ]] || usage; base_ref="$2"; shift 2 ;;
     --no-fetch) fetch=0; shift ;;
+    --install) install=1; shift ;;
     --no-install) install=0; shift ;;
     --no-copy) copy=0; shift ;;
     --verify) [[ $# -ge 2 ]] || usage; verify_cmd="$2"; shift 2 ;;
@@ -71,7 +78,8 @@ default_base() {
 
 # Copy untracked, ignored files matching the include patterns from main checkout $1 to $2.
 copy_ignored() {
-  local main="$1" dest="$2" patterns rel count=0
+  local main="$1" dest="$2" patterns rel parent real_dest count=0
+  real_dest="$(cd -- "$dest" && pwd -P)"
   patterns="$(mktemp "${TMPDIR:-/tmp}/wt-new.XXXXXX")"
   if [[ -f "$main/.worktreeinclude" ]]; then
     cp -- "$main/.worktreeinclude" "$patterns"
@@ -81,9 +89,15 @@ copy_ignored() {
   while IFS= read -r -d '' rel; do
     case "/$rel" in */node_modules/*) continue ;; esac
     git -C "$main" check-ignore -q -- "$rel" || continue
-    [[ -e "$dest/$rel" ]] && continue
-    mkdir -p -- "$(dirname -- "$dest/$rel")"
-    cp -p -- "$main/$rel" "$dest/$rel"
+    [[ -f "$main/$rel" && ! -L "$main/$rel" ]] || { echo "  skip $rel (not a regular file)"; continue; }
+    # The branch decides what is ignored: never drop a secret where the branch would commit it.
+    git -C "$dest" check-ignore -q -- "$rel" || { echo "  skip $rel (not ignored on branch)"; continue; }
+    [[ -L "$dest/$rel" || -e "$dest/$rel" ]] && continue
+    mkdir -p -- "$(dirname -- "$dest/$rel")" 2>/dev/null || { echo "  skip $rel (cannot create parent)"; continue; }
+    # A tracked symlink on the branch must not redirect the copy outside the worktree.
+    parent="$(cd -- "$(dirname -- "$dest/$rel")" && pwd -P)"
+    [[ "$parent" == "$real_dest" || "$parent" == "$real_dest/"* ]] || { echo "  skip $rel (parent leaves worktree)"; continue; }
+    cp -p -- "$main/$rel" "$dest/$rel" || { echo "  copy failed: $rel" >&2; continue; }
     echo "  copied $rel"
     count=$((count + 1))
   done < <(git -C "$main" ls-files -z --others --ignored --exclude-from="$patterns")
@@ -124,6 +138,7 @@ for repo_arg in "$@"; do
   dest="$ticket_root/$name"
   echo "== $name -> $dest"
 
+  created_default=0
   if [[ -e "$dest" ]]; then
     current="$(git -C "$dest" symbolic-ref -q --short HEAD 2>/dev/null || true)"
     top="$(git -C "$dest" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -142,12 +157,15 @@ for repo_arg in "$@"; do
     else
       start="${base_ref:-$(default_base "$main")}"
       git -C "$main" worktree add -q --no-track -b "$branch" -- "$dest" "$start" || { status=1; continue; }
+      [[ -z "$base_ref" ]] && created_default=1
     fi
   fi
 
   base_sha="$(git -C "$dest" merge-base HEAD "${base_ref:-$(default_base "$main")}" 2>/dev/null || git -C "$dest" rev-parse HEAD)"
   [[ "$copy" -eq 1 ]] && copy_ignored "$main" "$dest"
-  if [[ "$install" -eq 1 ]]; then
+  if [[ "$install" == auto && "$created_default" -eq 0 ]]; then
+    echo "  install: skipped (existing branch or --base; pass --install to run)"
+  elif [[ "$install" != 0 ]]; then
     install_deps "$dest" || { echo "wt-new: install failed in $dest" >&2; status=1; }
   fi
   baseline="not run"

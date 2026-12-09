@@ -11,7 +11,7 @@ Three patterns in this environment:
 2. **Managed in-repo (legacy)** — `<repo>/.worktrees/<name>` with branch `wt/<name>`. Still supported; use it only when the user asks.
 3. **Existing ticket worktrees** — trees under `.worktrees/STEP-*` (or similar) created some other way.
 
-`wt-new.sh` also prepares each tree: copies ignored local config from the main checkout (`.env*` and `.envrc`, or the patterns in `<repo>/.worktreeinclude`; never overwrites), installs dependencies from the lockfile (bun, pnpm, npm, yarn, uv), and with `--verify '<cmd>'` runs a baseline so later failures are not blamed on the change. The ticket root gets a generated `AGENTS.md` (repos, branch, base SHAs, baseline results) and a `CLAUDE.md` that imports it.
+`wt-new.sh` also prepares each tree: copies ignored local config from the main checkout (`.env*` and `.envrc`, or the patterns in `<repo>/.worktreeinclude`; regular files only, only when still ignored on the branch, never through a symlinked directory, never overwrites), installs dependencies from the lockfile (bun, pnpm, npm, yarn, uv) when it created a new branch from the default base (an existing branch or `--base` skips install unless `--install` is given, because install runs the ref's lifecycle scripts), and with `--verify '<cmd>'` runs a baseline so later failures are not blamed on the change. The ticket root gets a generated `AGENTS.md` (repos, branch, base SHAs, baseline results) and a `CLAUDE.md` that imports it.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Plain git, with paths passed as arguments (`git -C`, `bun --cwd`, `make -C`) ins
 
 | Goal | Command |
 |------|---------|
-| Create ticket worktrees | `scripts/wt-new.sh [--base '<ref>'] [--no-install] [--verify '<cmd>'] '<ticket>' '<branch>' '<repo>'...` (exit 1 a repo failed, 2 baseline failed) |
+| Create ticket worktrees | `scripts/wt-new.sh [--base '<ref>'] [--install \| --no-install] [--verify '<cmd>'] '<ticket>' '<branch>' '<repo>'...` (exit 1 a repo failed, 2 baseline failed) |
 | List a ticket's worktrees | `scripts/wt-guard.sh ticket '<ticket>'` → `ticket_root=…`, then `repo<TAB>path<TAB>branch` lines |
 | Create legacy in-repo worktree | `git -C '<repo>' worktree add '<repo>/.worktrees/<name>' -b 'wt/<name>'` |
 | List worktrees | `git -C '<repo>' worktree list --porcelain` |
@@ -35,7 +35,7 @@ Plain git, with paths passed as arguments (`git -C`, `bun --cwd`, `make -C`) ins
 
 **New parallel task (greenfield), one or more repos:**
 
-1. `scripts/wt-new.sh --verify '<repo check command>' '<TICKET>' '<branch>' '<repo>'...` — one branch name across all repos. Use `--no-install` when the user wants a fast start.
+1. `scripts/wt-new.sh --verify '<repo check command>' '<TICKET>' '<branch>' '<repo>'...` — one branch name across all repos. Use `--no-install` when the user wants a fast start. For an existing branch or a `--base` ref, add `--install` only after the user confirms they trust that ref.
 2. Read the printed `ticket_root=`. Report any `baseline: FAIL` to the user before editing: it predates the change.
 3. Pin one repo worktree per change (below). For cross-repo work, run the agent or subagents with the ticket root as cwd so its `AGENTS.md` lists every tree; give each subagent one repo worktree.
 4. Record the merge order (producers before consumers) under the table in `<ticket_root>/AGENTS.md`.

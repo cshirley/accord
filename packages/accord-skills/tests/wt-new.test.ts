@@ -7,11 +7,12 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanEnv } from "./helpers.js";
+import { ceilingFor, cleanEnv } from "./helpers.js";
 
 const scripts = join(import.meta.dir, "..", "skills", "worktree", "scripts");
 const wtNew = join(scripts, "wt-new.sh");
@@ -54,7 +55,13 @@ describe("worktree/scripts/wt-new.sh", () => {
       writeFileSync(fake, `#!/usr/bin/env bash\necho "${tool} $*" >>"$PWD/.install.log"\n`);
       chmodSync(fake, 0o755);
     }
-    env = cleanEnv({ ACCORD_WT_ROOT: root, PATH: `${bin}:${process.env.PATH ?? ""}` });
+    // XDG_CONFIG_HOME hides the user's default excludes file (~/.config/git/ignore), which git reads
+    // even when GIT_CONFIG_GLOBAL is /dev/null.
+    env = cleanEnv({
+      ACCORD_WT_ROOT: root,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      XDG_CONFIG_HOME: join(tmp, "xdg"),
+    });
   });
 
   afterEach(() => rmSync(tmp, { recursive: true, force: true }));
@@ -158,6 +165,55 @@ describe("worktree/scripts/wt-new.sh", () => {
     expect(lines[0]?.split("\t")[0]).toBe("api");
   });
 
+  test("never copies through a directory the branch tracks as a symlink", () => {
+    const api = makeRepo("api", { ".gitignore": ".env*\n", "config/keep": "k\n" });
+    const outside = join(tmp, "outside");
+    mkdirSync(outside);
+    sh(api, ["git", "checkout", "-q", "-b", "feat/s"]);
+    sh(api, ["git", "rm", "-q", "config/keep"]);
+    symlinkSync(outside, join(api, "config"));
+    sh(api, ["git", "add", "config"]);
+    sh(api, ["git", "commit", "-q", "-m", "config is a symlink"]);
+    sh(api, ["git", "checkout", "-q", "main"]);
+    writeFileSync(join(api, "config", ".env"), "S=1\n");
+    const res = sh(tmp, [wtNew, "--no-install", "T-14", "feat/s", api]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("skip config/.env");
+    expect(existsSync(join(outside, ".env"))).toBe(false);
+  });
+
+  test("skips a file the branch does not ignore, so it cannot be committed by mistake", () => {
+    const api = makeRepo("api", { ".gitignore": ".env\n" });
+    sh(api, ["git", "checkout", "-q", "-b", "feat/n"]);
+    sh(api, ["git", "rm", "-q", ".gitignore"]);
+    sh(api, ["git", "commit", "-q", "-m", "drop ignore"]);
+    sh(api, ["git", "checkout", "-q", "main"]);
+    writeFileSync(join(api, ".env"), "SECRET=1\n");
+    const res = sh(tmp, [wtNew, "--no-install", "T-15", "feat/n", api]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("skip .env (not ignored on branch)");
+    expect(existsSync(join(root, "T-15", "api", ".env"))).toBe(false);
+  });
+
+  test("install runs by default only for a new branch from the default base", () => {
+    const api = makeRepo("api", { "bun.lock": "" });
+    sh(api, ["git", "branch", "feat/old"]);
+    const existing = sh(tmp, [wtNew, "T-16", "feat/old", api]);
+    expect(existing.code).toBe(0);
+    expect(existing.out).toContain("install: skipped (existing branch or --base");
+    const dest = join(root, "T-16", "api");
+    expect(existsSync(join(dest, ".install.log"))).toBe(false);
+    expect(sh(tmp, [wtNew, "--install", "T-16", "feat/old", api]).code).toBe(0);
+    expect(readFileSync(join(dest, ".install.log"), "utf8").trim()).toBe(
+      "bun install --frozen-lockfile",
+    );
+
+    const based = sh(tmp, [wtNew, "--base", "main", "T-17", "feat/based", api]);
+    expect(based.code).toBe(0);
+    expect(based.out).toContain("install: skipped");
+    expect(existsSync(join(root, "T-17", "api", ".install.log"))).toBe(false);
+  });
+
   test("an existing branch is checked out instead of recreated", () => {
     const api = makeRepo("api");
     sh(api, ["git", "branch", "feat/old"]);
@@ -222,6 +278,8 @@ describe("worktree/scripts/wt-new.sh", () => {
   test("reports a path that is not a git repository", () => {
     const plain = join(tmp, "plain");
     mkdirSync(plain);
+    // Stop git at the temp dir so a checkout above it is not found.
+    env = { ...env, GIT_CEILING_DIRECTORIES: ceilingFor(plain) };
     const res = sh(tmp, [wtNew, "--no-install", "T-12", "feat/g", plain]);
     expect(res.code).toBe(1);
     expect(res.out).toContain("not a git repository");
