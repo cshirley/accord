@@ -8,6 +8,9 @@ type GitReviewTasksParams = {
   file_list: string[];
   local_layers?: ("staged" | "unstaged")[];
   test_output?: string;
+  invariants?: string[];
+  ledger_path?: string;
+  shards_path?: string;
 };
 
 export default defineTool<GitReviewTasksParams>({
@@ -41,6 +44,24 @@ export default defineTool<GitReviewTasksParams>({
       description:
         "Captured test stdout/stderr (last 64 KiB) when has_test_files; omit if tests not run",
     },
+    invariants: {
+      type: "string[]",
+      required: false,
+      description:
+        "Rules the change must keep, confirmed with the user; every reviewer tries to break each and reports held/broken/unchecked",
+    },
+    ledger_path: {
+      type: "string",
+      required: false,
+      description:
+        "From git_review_context details.ledger_path when details.ledger_exists: earlier rounds' findings and checked areas",
+    },
+    shards_path: {
+      type: "string",
+      required: false,
+      description:
+        "From git_review_context details.shards_path: build one task set per shard instead of one for the whole diff",
+    },
   },
   progress: "Building review subagent tasks…",
   async execute(params) {
@@ -51,13 +72,24 @@ export default defineTool<GitReviewTasksParams>({
         isError: true,
       };
     }
-    const result = runGitReviewTasks({
-      diff_path: params.diff_path,
-      source,
-      file_list: params.file_list,
-      local_layers: params.local_layers,
-      test_output: params.test_output,
-    });
+    let result: ReturnType<typeof runGitReviewTasks>;
+    try {
+      result = runGitReviewTasks({
+        diff_path: params.diff_path,
+        source,
+        file_list: params.file_list,
+        local_layers: params.local_layers,
+        test_output: params.test_output,
+        invariants: params.invariants,
+        ledger_path: params.ledger_path,
+        shards_path: params.shards_path,
+      });
+    } catch (error) {
+      return {
+        text: `Could not build review tasks: ${error instanceof Error ? error.message : String(error)}`,
+        isError: true,
+      };
+    }
     return {
       text: formatReviewTasks(result),
       details: result,
