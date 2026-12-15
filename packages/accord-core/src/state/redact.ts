@@ -40,6 +40,19 @@ function sensitiveEnvValues(): string[] {
   return [...values].sort((a, b) => b.length - a.length);
 }
 
+/**
+ * True when `text` holds anything {@link redactText} would mask: a private key, a known token
+ * format, a Bearer token, a `NAME=value` assignment with a sensitive name, or the value of a
+ * sensitive environment variable. Used to keep such files out of review diffs entirely.
+ */
+export function containsSecret(text: string): boolean {
+  const detectors = [ASSIGNMENT_RE, BEARER_RE, ...TOKEN_RES];
+  if (detectors.some((re) => new RegExp(re.source, re.flags.replace("g", "")).test(text))) {
+    return true;
+  }
+  return sensitiveEnvValues().some((value) => text.includes(value));
+}
+
 /** Pure text redactor shared by every writer of content that enters git history. */
 export function redactText(text: string): RedactResult {
   let redactions = 0;

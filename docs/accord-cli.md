@@ -153,7 +153,7 @@ accord resume DEMO-1 --harness exec
 
 ### Review
 
-Shares the same diff ladder, task briefs, and report synthesis as the bundled `/review` skill (`gatherStandaloneReviewDiff`, `buildStandaloneReviewTasks`, `synthesizeStandaloneReviewReport`). **Orchestration differs:** CLI runs tests then all review agents in one parallel harness batch; Pi `/review` may overlap tests with code/security and run `review-test` in a second wave. Gathers git diff (local staged+unstaged vs `HEAD`, else `origin/HEAD...HEAD`), writes the full diff to a temp file, then deletes the temp dir when finished.
+Shares the same diff ladder, task briefs, and report synthesis as the bundled `/review` skill (`gatherStandaloneReviewDiff`, `buildStandaloneReviewTasks`, `synthesizeStandaloneReviewReport`). **Orchestration differs:** CLI runs tests then all review agents in one parallel harness batch; Pi `/review` may overlap tests with code/security and run `review-test` in a second wave. Gathers git diff from the repository root (local staged+unstaged vs `HEAD` plus untracked files, else `origin/HEAD...HEAD`, else untracked files alone), writes the full diff to a temp file, then deletes the temp dir when finished. Untracked files with a credential-like name or content, large files, files over the budget and nested repositories are never read; they are printed as a warning. Each run also snapshots the reviewed tree into `<git-dir>/accord-review/objects` (used by the `/review` skill's change-only rounds; a full review replaces earlier snapshots).
 
 ```bash
 accord review --harness pi

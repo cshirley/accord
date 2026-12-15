@@ -31,6 +31,12 @@ export async function runReviewCommand(
   }
 
   const review = prepared.value;
+  if (review.excluded && review.excluded.length > 0) {
+    cliNotify(
+      "warning",
+      `Not reviewed (untracked, not read): ${review.excluded.map((file) => `${file.path} (${file.reason})`).join(", ")}`,
+    );
+  }
   cliNotify(
     "info",
     `Reviewing ${review.source} diff (${String(review.file_list.length)} files) at ${review.diff_path}.`,
@@ -44,6 +50,7 @@ export async function runReviewCommand(
       file_list: review.file_list,
       local_layers: review.local_layers,
       test_output: testOutput,
+      depth_rules: true,
     });
 
     cliNotify("info", `Starting ${tasks.map((task) => task.agent).join(", ")} in parallel…`);

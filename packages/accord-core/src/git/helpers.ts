@@ -35,12 +35,22 @@ export async function gitRoot(cwd: string, signal?: AbortSignal): Promise<string
 }
 
 export async function git(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
-  const { stdout } = await execFile("git", args, {
+  return (await gitRun(args, cwd, { signal })).stdout;
+}
+
+/** `git` with an optional env, returning stderr too (git reports some failures as warnings). */
+export async function gitRun(
+  args: string[],
+  cwd: string,
+  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const { stdout, stderr } = await execFile("git", args, {
     cwd,
-    signal,
+    signal: options.signal,
+    env: options.env,
     maxBuffer: 10 * 1024 * 1024,
   });
-  return stdout;
+  return { stdout, stderr };
 }
 
 /** Paths from `git status --porcelain` (repo-relative). */

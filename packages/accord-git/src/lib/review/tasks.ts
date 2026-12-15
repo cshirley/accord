@@ -55,6 +55,7 @@ export function runGitReviewTasks(input: {
     test_output: input.test_output,
     invariants: input.invariants,
     ledger_path: input.ledger_path,
+    depth_rules: true,
   };
   if (input.shards_path) {
     const shards = readReviewShards(input.shards_path);

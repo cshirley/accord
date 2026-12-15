@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { execFile as execFileCb } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { buildPrReviewTasks, planPrShards, splitDiffByFile } from "../src/review/pr.js";
 import {
   buildShardedStandaloneReviewTasks,
   buildStandaloneReviewTasks,
@@ -17,6 +18,7 @@ import {
   resolveStandaloneReviewTestCommand,
   STANDALONE_REVIEW_MAX_DIFF_BYTES,
   STANDALONE_REVIEW_MAX_UNTRACKED_BYTES,
+  STANDALONE_REVIEW_MAX_UNTRACKED_FILES,
   synthesizeStandaloneReviewReport,
   writeStandaloneReviewDiffFile,
 } from "../src/review/standalone.js";
@@ -112,13 +114,36 @@ describe("standalone review", () => {
   });
 
   test("prepareStandaloneReviewContext returns temp diff path", async () => {
-    const result = await prepareStandaloneReviewContext(process.cwd());
-    if (!result.ok) {
-      expect(result.error).toContain("No diff found");
-      return;
+    const repo = await createBareTestRepo();
+    try {
+      await writeFile(join(repo.dir, "a.txt"), "v1\n", "utf8");
+      await runGit(repo.dir, ["add", "a.txt"]);
+      await runGit(repo.dir, ["commit", "-m", "init"]);
+      await writeFile(join(repo.dir, "a.txt"), "v2\n", "utf8");
+      const result = await prepareStandaloneReviewContext(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.diff_path).toContain("diff.patch");
+      expect(await readFile(result.value.diff_path, "utf8")).toContain("+v2");
+      expect(result.value.tree).toMatch(/^[0-9a-f]{40}$/);
+      await result.value.cleanup();
+    } finally {
+      await repo.cleanup();
     }
-    expect(result.value.diff_path).toContain("diff.patch");
-    await result.value.cleanup();
+  });
+
+  test("prepareStandaloneReviewContext reports an empty repo state", async () => {
+    const repo = await createBareTestRepo();
+    try {
+      await writeFile(join(repo.dir, "a.txt"), "v1\n", "utf8");
+      await runGit(repo.dir, ["add", "a.txt"]);
+      await runGit(repo.dir, ["commit", "-m", "init"]);
+      const result = await prepareStandaloneReviewContext(repo.dir);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toContain("Failed to gather git diff");
+    } finally {
+      await repo.cleanup();
+    }
   });
 
   test("parseStandaloneReviewAgentResult maps issue to message", () => {
@@ -567,6 +592,11 @@ describe("standalone review: snapshots and change-only rounds", () => {
         expect(second.value.raw_diff).toContain("+fix");
         expect(second.value.raw_diff).not.toContain("+v2");
         expect(second.value.tree).not.toBe(first.value.tree);
+        // What reviewers read is the delta, not the full diff.
+        const onDisk = await readFile(second.value.diff_path, "utf8");
+        expect(onDisk).toBe(second.value.raw_diff);
+        expect(onDisk).not.toContain("+v2");
+        expect(second.value.excerpt).not.toContain("+v2");
       } finally {
         await second.value.cleanup();
       }
@@ -599,7 +629,7 @@ describe("standalone review: briefs", () => {
   };
 
   test("every brief asks for class, siblings, evidence and files_reviewed", () => {
-    const tasks = buildStandaloneReviewTasks(base);
+    const tasks = buildStandaloneReviewTasks({ ...base, depth_rules: true });
     expect(tasks.map((task) => task.agent)).toEqual([
       "review-code",
       "review-security",
@@ -680,5 +710,380 @@ describe("standalone review: briefs", () => {
     expect(parsed.findings[0]?.class).toBe("agent text as UI marker");
     const report = synthesizeStandaloneReviewReport([parsed]);
     expect(report.formatted).toContain("[class: agent text as UI marker]");
+  });
+});
+
+function storeEnv(stateDir: string, repoDir: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    GIT_OBJECT_DIRECTORY: join(stateDir, "objects"),
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: join(repoDir, ".git", "objects"),
+  };
+}
+
+async function treeFiles(repoDir: string, stateDir: string, tree: string): Promise<string[]> {
+  const { stdout } = await execFile("git", ["ls-tree", "-r", "--name-only", tree], {
+    cwd: repoDir,
+    env: storeEnv(stateDir, repoDir),
+  });
+  return stdout.split("\n").filter(Boolean).sort();
+}
+
+async function repoWithOrigin(): Promise<{ dir: string; cleanup: () => Promise<void> }> {
+  const repo = await repoWithCommit();
+  const bareDir = await mkdtemp(join(tmpdir(), "accord-review-bare-"));
+  await runGit(bareDir, ["init", "--bare", "-b", "main"]);
+  await runGit(repo.dir, ["remote", "add", "origin", bareDir]);
+  await runGit(repo.dir, ["push", "-u", "origin", "main"]);
+  await ensureOriginHeadSymref(repo.dir);
+  return {
+    dir: repo.dir,
+    cleanup: async () => {
+      await repo.cleanup();
+      await rm(bareDir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe("standalone review: what reaches reviewers", () => {
+  test.each([
+    [".envrc", true],
+    ["terraform.tfvars", true],
+    ["prod.tfstate", true],
+    ["id_ecdsa", true],
+    ["id_dsa", true],
+    [".pgpass", true],
+    ["SERVER.KEY", true],
+    ["AuthKey_ABC123.p8", true],
+    ["kubeconfig", true],
+    ["gcp-sa.json", true],
+    ["keystore.jks", true],
+    [".npmrc", true],
+    [".netrc", true],
+    ["auth.json", true],
+    ["db-password.txt", true],
+    ["client-secret.yaml", true],
+    ["sdlc-factory/claude-oauth-token", true],
+    // Source files are reviewed whatever their name (their content is scanned instead).
+    ["src/auth/verifyToken.ts", false],
+    ["src/auth/passwordReset.ts", false],
+    ["src/tokenizer.py", false],
+    ["credentials/loader.go", false],
+    ["src/screen.lua", false],
+    ["tokens/readme.md", false],
+    [".npmrc.example", false],
+  ])("isLikelySecretPath(%p) is %p", (path, expected) => {
+    expect(isLikelySecretPath(path)).toBe(expected);
+  });
+
+  test("untracked content with a secret is excluded; clean auth source is reviewed", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await mkdir(join(repo.dir, "src", "auth"), { recursive: true });
+      await writeFile(
+        join(repo.dir, "src", "auth", "verifyToken.ts"),
+        "export const verify = (t: string) => t.length > 0;\n",
+        "utf8",
+      );
+      await writeFile(
+        join(repo.dir, "deploy.sh"),
+        "export AWS_SECRET_ACCESS_KEY=SENTINELabcdef123\n",
+        "utf8",
+      );
+      await writeFile(
+        join(repo.dir, "src", "client.ts"),
+        "const t = 'ghp_SENTINEL0123456789012345678901234567';\n",
+        "utf8",
+      );
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked).toEqual(["src/auth/verifyToken.ts"]);
+      expect(result.value.raw_diff).toContain("export const verify");
+      expect(result.value.raw_diff).not.toContain("SENTINEL");
+      expect(result.value.excluded).toEqual([
+        { path: "deploy.sh", reason: "secret-content" },
+        { path: "src/client.ts", reason: "secret-content" },
+      ]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a file of exactly the size limit is reviewed; one byte more is not", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await writeFile(
+        join(repo.dir, "at-limit.txt"),
+        "y".repeat(STANDALONE_REVIEW_MAX_UNTRACKED_BYTES),
+        "utf8",
+      );
+      await writeFile(
+        join(repo.dir, "over.txt"),
+        "y".repeat(STANDALONE_REVIEW_MAX_UNTRACKED_BYTES + 1),
+        "utf8",
+      );
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked).toEqual(["at-limit.txt"]);
+      expect(result.value.excluded).toEqual([{ path: "over.txt", reason: "too-large" }]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("untracked files past the file budget are listed as over-budget, not read", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await mkdir(join(repo.dir, "many"));
+      const count = STANDALONE_REVIEW_MAX_UNTRACKED_FILES + 3;
+      for (let fileIndex = 0; fileIndex < count; fileIndex += 1) {
+        await writeFile(
+          join(repo.dir, "many", `f${String(fileIndex).padStart(4, "0")}.txt`),
+          "z\n",
+          "utf8",
+        );
+      }
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked?.length).toBe(STANDALONE_REVIEW_MAX_UNTRACKED_FILES);
+      expect(result.value.excluded?.map((file) => file.reason)).toEqual([
+        "over-budget",
+        "over-budget",
+        "over-budget",
+      ]);
+    } finally {
+      await repo.cleanup();
+    }
+  }, 60_000);
+
+  test("non-ASCII and spaced untracked names come back unquoted", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "é.ts"), "export {};\n", "utf8");
+      await writeFile(join(repo.dir, "a b.ts"), "export {};\n", "utf8");
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect([...(result.value.untracked ?? [])].sort()).toEqual(["a b.ts", "é.ts"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("nested repositories are excluded, never read, and do not break the snapshot", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await mkdir(join(repo.dir, "sub"));
+      await runGit(join(repo.dir, "sub"), ["init", "-q"]);
+      await writeFile(join(repo.dir, "sub", "secret.txt"), "NESTED-SENTINEL\n", "utf8");
+      const prepared = await prepareStandaloneReviewContext(repo.dir);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      try {
+        expect(prepared.value.excluded).toEqual([{ path: "sub/", reason: "nested-repo" }]);
+        expect(prepared.value.raw_diff).not.toContain("NESTED-SENTINEL");
+        expect(await treeFiles(repo.dir, prepared.value.state_dir, prepared.value.tree)).toEqual([
+          "tracked.txt",
+        ]);
+      } finally {
+        await prepared.value.cleanup();
+      }
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("run from a subdirectory: root-relative paths, untracked files across the repo", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await mkdir(join(repo.dir, "sub"));
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await writeFile(join(repo.dir, "root-new.ts"), "export const r = 1;\n", "utf8");
+      await writeFile(join(repo.dir, "sub", "new.ts"), "export const s = 1;\n", "utf8");
+      const prepared = await prepareStandaloneReviewContext(join(repo.dir, "sub"));
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      try {
+        expect(prepared.value.file_list).toEqual(["tracked.txt", "root-new.ts", "sub/new.ts"]);
+        expect(prepared.value.raw_diff).toContain("diff --git a/sub/new.ts b/sub/new.ts");
+        expect(await treeFiles(repo.dir, prepared.value.state_dir, prepared.value.tree)).toEqual([
+          "root-new.ts",
+          "sub/new.ts",
+          "tracked.txt",
+        ]);
+      } finally {
+        await prepared.value.cleanup();
+      }
+    } finally {
+      await repo.cleanup();
+    }
+  });
+});
+
+describe("standalone review: snapshot safety and rounds", () => {
+  test("the user's index and object store are untouched; the store is private", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "staged.txt"), "staged\n", "utf8");
+      await runGit(repo.dir, ["add", "staged.txt"]);
+      await writeFile(join(repo.dir, "tracked.txt"), "unstaged edit\n", "utf8");
+      await writeFile(join(repo.dir, "fresh.txt"), "UNIQUE-UNTRACKED-CONTENT\n", "utf8");
+      const indexBefore = await runGitCapture(repo.dir, ["ls-files", "--stage"]);
+      const cachedBefore = await runGitCapture(repo.dir, ["diff", "--cached"]);
+      const objectsBefore = await runGitCapture(repo.dir, ["count-objects", "-v"]);
+      const snapDirsBefore = (await readdir(tmpdir())).filter((n) =>
+        n.startsWith("accord-review-snap-"),
+      ).length;
+
+      const prepared = await prepareStandaloneReviewContext(repo.dir);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      try {
+        expect(await runGitCapture(repo.dir, ["ls-files", "--stage"])).toBe(indexBefore);
+        expect(await runGitCapture(repo.dir, ["diff", "--cached"])).toBe(cachedBefore);
+        expect(await runGitCapture(repo.dir, ["count-objects", "-v"])).toBe(objectsBefore);
+        const blob = (await runGitCapture(repo.dir, ["hash-object", "fresh.txt"])).trim();
+        await expect(runGit(repo.dir, ["cat-file", "-e", blob])).rejects.toThrow();
+        expect((await stat(join(prepared.value.state_dir, "objects"))).mode & 0o077).toBe(0);
+        expect(
+          (await readdir(tmpdir())).filter((n) => n.startsWith("accord-review-snap-")).length,
+        ).toBe(snapDirsBefore);
+      } finally {
+        await prepared.value.cleanup();
+      }
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a branch round snapshots no untracked file; the next round reviews them", async () => {
+    const repo = await repoWithOrigin();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await runGit(repo.dir, ["commit", "-am", "second"]);
+      await writeFile(join(repo.dir, "scratch.txt"), "scratch\n", "utf8");
+      await writeFile(join(repo.dir, "deploy-token"), "SENTINEL\n", "utf8");
+      const first = await prepareStandaloneReviewContext(repo.dir);
+      expect(first.ok).toBe(true);
+      if (!first.ok) return;
+      await first.value.cleanup();
+      expect(first.value.normalized_source).toBe("branch");
+      expect(first.value.excluded).toEqual([{ path: "deploy-token", reason: "secret-name" }]);
+      expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual([
+        "tracked.txt",
+      ]);
+
+      await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+      const second = await prepareStandaloneReviewContext(repo.dir, { since: first.value.tree });
+      expect(second.ok).toBe(true);
+      if (!second.ok) return;
+      await second.value.cleanup();
+      expect([...second.value.file_list].sort()).toEqual(["scratch.txt", "tracked.txt"]);
+      expect(second.value.raw_diff).not.toContain("SENTINEL");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("untracked-only reviews report excluded files and keep them out of the snapshot", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "added.ts"), "export const a = 1;\n", "utf8");
+      await writeFile(join(repo.dir, "my.token"), "SENTINEL\n", "utf8");
+      const prepared = await prepareStandaloneReviewContext(repo.dir);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) return;
+      try {
+        expect(prepared.value.excluded).toEqual([{ path: "my.token", reason: "secret-name" }]);
+        expect(await treeFiles(repo.dir, prepared.value.state_dir, prepared.value.tree)).toEqual([
+          "added.ts",
+          "tracked.txt",
+        ]);
+      } finally {
+        await prepared.value.cleanup();
+      }
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("since works after the fixes are committed and the tree is clean", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const first = await prepareStandaloneReviewContext(repo.dir);
+      expect(first.ok).toBe(true);
+      if (!first.ok) return;
+      await first.value.cleanup();
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\nfix\n", "utf8");
+      await runGit(repo.dir, ["commit", "-am", "fix"]);
+      const second = await prepareStandaloneReviewContext(repo.dir, { since: first.value.tree });
+      expect(second.ok).toBe(true);
+      if (!second.ok) return;
+      await second.value.cleanup();
+      expect(second.value.file_list).toEqual(["tracked.txt"]);
+      expect(second.value.raw_diff).toContain("+fix");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a full review drops earlier snapshots; a since round keeps them", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const first = await prepareStandaloneReviewContext(repo.dir);
+      expect(first.ok).toBe(true);
+      if (!first.ok) return;
+      await first.value.cleanup();
+      await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+      const delta = await prepareStandaloneReviewContext(repo.dir, { since: first.value.tree });
+      expect(delta.ok).toBe(true);
+      if (!delta.ok) return;
+      await delta.value.cleanup();
+      const env = storeEnv(first.value.state_dir, repo.dir);
+      await execFile("git", ["cat-file", "-e", `${first.value.tree}^{tree}`], {
+        cwd: repo.dir,
+        env,
+      });
+
+      await writeFile(join(repo.dir, "tracked.txt"), "v4\n", "utf8");
+      const full = await prepareStandaloneReviewContext(repo.dir);
+      expect(full.ok).toBe(true);
+      if (!full.ok) return;
+      await full.value.cleanup();
+      await expect(
+        execFile("git", ["cat-file", "-e", `${first.value.tree}^{tree}`], { cwd: repo.dir, env }),
+      ).rejects.toThrow();
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("PR review briefs carry no standalone depth rules", () => {
+    const raw =
+      "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n";
+    const files = splitDiffByFile(raw);
+    const plan = planPrShards(files);
+    const tasks = buildPrReviewTasks({
+      pr: { number: 1, title: "t", baseRefName: "main", headRefOid: "a".repeat(40) },
+      plan,
+      shardPaths: ["/tmp/shard-1.diff"],
+      manifestPath: "/tmp/manifest.md",
+      worktree: "/tmp/wt",
+      wave: "main",
+    });
+    expect(tasks.length).toBeGreaterThan(0);
+    for (const task of tasks) {
+      expect(task.task).not.toContain("Depth rules");
+      expect(task.task).not.toContain("siblings_checked");
+    }
   });
 });

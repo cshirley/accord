@@ -12,7 +12,7 @@ General-purpose diff review using `review-*` subagents. No `/dev` workflow — p
 
 | Surface | Execution |
 | --- | --- |
-| `/review` (this skill) | rules → `git_review_context` → (optional) tests + mutation sweep ∥ code+security subagents → `review-test` subagent → verify → synthesise → ledger |
+| `/review` (this skill) | rules → `git_review_context` → tests ∥ code+security subagents → mutation sweep → `review-test` subagent → verify → synthesise → ledger |
 | `accord review` (CLI only) | For terminals/CI — **not** this skill; do not spawn it from an agent review |
 
 **Goal: converge.** A review should find every instance of a problem in one round, and later rounds should look only at what changed. Each step below is there for that: rules give reviewers something to break, shards keep each reviewer's share small enough to read in depth, findings name their class so siblings are found together, the mutation sweep lists test gaps mechanically, and the ledger stops later rounds re-reviewing everything.
@@ -22,7 +22,7 @@ General-purpose diff review using `review-*` subagents. No `/dev` workflow — p
 - **Never** run `accord review`, `bun run accord review`, or `bun packages/accord-cli/... review` — that is a separate CLI entry, not the skill.
 - **Never** use `accord review --harness <name>` as a shortcut; it nests another harness instead of spawning the reviewers directly.
 - **Never** inline the full diff in task strings or shell one-liners that import `accord-core` to spawn agents; use `git_review_tasks` + subagents.
-- **Never** open, print or pass on a file listed in `details.excluded`. They are left out because their name looks like a credential, they are too large, or they are a nested repository.
+- **Never** open, print or pass on a file listed in `details.excluded`. They are left out because their name or content looks like a credential, they are too large, they are over the file budget, or they are a nested repository.
 
 ## Preflight — accord is required
 
@@ -52,8 +52,7 @@ Standalone review uses two accord tools for diff + task briefs, run through the 
 - `git_review_tasks` params: `diff_path`, `source` (use `details.normalized_source`), `file_list`, `local_layers` when present, `invariants` (Step 0), `ledger_path` when `details.ledger_exists`, `shards_path` when `details.shards_path` is set, and `test_output` in wave 2 only.
 - **Do not** paste the full diff into subagent briefs; reviewers read the diff (or shard) file named in their task.
 - Reviewers are read-only. Subagents may start in the session directory: when `details.repo_root` is not the session directory, put `Repository root: <repo_root>. Use absolute paths under it.` on the first line of each prompt, then the task text.
-- Reviewer agents are `review-code`, `review-security`, `review-test` (installed by `accord-sync --apply` or `bash scripts/install-skills.sh`). If one is unknown, ask the user to install it; do not substitute a general-purpose agent.
-- If `accord-tools` is not on `PATH`, ask the user to run `bun run install:shim` in the accord repo.
+- Reviewer agents are `review-code`, `review-security`, `review-test`; [Preflight](#preflight--accord-is-required) covers what to do when one, or `accord-tools`, is missing.
 
 ## When to use
 
@@ -89,9 +88,9 @@ Pass the confirmed list as `invariants` to every `git_review_tasks` call.
 
 Run **`git_review_context`** with `--cwd` set to the intended checkout. Pass `since` (Step 1b) for a later round. It runs the same ladder as `gatherStandaloneReviewDiff`:
 
-1. **Local** — `git diff HEAD` (staged **and** unstaged), **plus untracked files** that aren't ignored, as new-file diffs
+1. **Local** — `git diff HEAD` (staged **and** unstaged), **plus untracked files** that aren't ignored, as new-file diffs (at most 200 files and 2 MiB; each file's content is scanned for secrets first). Paths are always relative to the repository root, whatever the `--cwd` subfolder
 2. **Else branch** — `git diff origin/HEAD...HEAD` (commits on current branch not on `origin/HEAD`)
-3. **Else untracked only** — untracked files alone (they never hide a branch review: stray scratch files are common)
+3. **Else untracked only** — untracked files alone (they never hide a branch review, and are not read when the branch step wins: stray scratch files are common)
 
 **First non-empty step wins** — only **one** source per run.
 
@@ -106,7 +105,7 @@ Run **`git_review_context`** with `--cwd` set to the intended checkout. Pass `si
 - **“Review my last commit”** → with a clean tree, `branch` may include that commit among others since `origin/HEAD`. For one commit only, user should say so or provide a explicit rev range (not built into the ladder).
 - **Empty ladder** → tool error or `details.empty`; nothing to review. Suggest `git status` and which layer they want.
 - **`origin/HEAD` missing** → branch step fails; fix remote/HEAD or make local changes to review via `local`.
-- **`details.excluded` non-empty** → name each file and its reason in the report. A `secret-name` file that is not ignored could be committed by mistake: suggest adding it to `.gitignore`. Never open it.
+- **`details.excluded` non-empty** → the security review is incomplete: say so at the top of the report (`Security review incomplete: N untracked files not reviewed`) and list each file with its reason. For a `secret-name` or `secret-content` file that is **not source code** (config, keys, env files), suggest adding it to `.gitignore`: it could be committed by mistake. For source code, suggest the user remove the secret, or review the file by hand. Never open an excluded file.
 
 Always state **`Source: <local|branch>`** (from tool text or `details.source`) at the top of the synthesized report.
 
@@ -119,7 +118,7 @@ From `details`:
 - `repo_root`, `source`, `source_alias`, `local_layers`, `file_list`, `diff_path`, `temp_dir`, `excerpt` (orchestrator display only)
 - `has_test_files`, `test_command` when tests may apply
 - `untracked`, `excluded` — untracked files diffed, and those left out (with `reason`)
-- `tree` — snapshot of the tree as reviewed, stored under `state_dir` (never in the repo's objects). Record it in the ledger (Step 5)
+- `tree` — snapshot of what this round reviewed (HEAD, tracked changes and the reviewed untracked files), stored under `state_dir` (never in the repo's objects). Record it in the ledger (Step 5). A full review (no `since`) replaces earlier snapshots
 - `since` — set on a change-only round
 - `ledger_path`, `ledger_exists` — the ledger of earlier rounds
 - `shards`, `shards_path` — set when the diff is too big for one reviewer set (Step 2)
@@ -175,7 +174,7 @@ Small diffs do not need the agents' default `xhigh` thinking. Count changed line
 
 ### When `has_test_files` is true — wave 1 (parallel)
 
-Run **all** branches; await **all** before wave 2.
+Run **A** and **B** together; await both, then run **A2**, then wave 2.
 
 **A — Tests (parent shell, `cwd` = `details.repo_root`)**
 
@@ -183,7 +182,7 @@ Run **all** branches; await **all** before wave 2.
 2. If missing, set `{test_output}` to `"(not run)"` and note in synthesis (still run wave 2 so `review-test` can flag the gap).
 3. Else run the command; capture stdout/stderr; truncate to the last **64 KiB** if larger (same cap as `truncateStandaloneTestOutput` in accord-core).
 
-**A2 — Mutation sweep (parent shell)**, when the tests pass and the diff changes source as well as tests. It lists the test gaps mechanically, so `review-test` confirms a list instead of imagining mutants one round at a time.
+**A2 — Mutation sweep (parent shell, after A and B have finished)**, when the tests pass and the diff changes source as well as tests. It lists the test gaps mechanically, so `review-test` confirms a list instead of imagining mutants one round at a time. Never run it while a reviewer subagent is running: they read the same files, and would report a mutant (a deleted guard) as a real bug.
 
 1. Pick up to about 30 lines in the changed source that decide behaviour: guards (`if … return`), comparisons, `and`/`or`, boundary constants, error branches. Prefer lines named in the rules.
 2. For each, apply one small change (flip `<`/`<=`, swap `and`/`or`, delete the guard, return early), run only the relevant test file, then restore the file.
@@ -197,6 +196,8 @@ Skip the sweep, and say so in the footer, when the tests take more than about a 
 
 1. Run **`git_review_tasks`** with the params above — **omit** `test_output`.
 2. Spawn one subagent per task whose `agent` is `review-code` or `review-security` (drop `review-test` from the tool response), all together.
+
+When A and B are both done, run **A2** (above).
 
 ### When `has_test_files` is true — wave 2
 
@@ -239,6 +240,7 @@ Mirror `synthesizeStandaloneReviewReport`:
 
 ```
 ## Review
+<Security review incomplete: N untracked files not reviewed (path (reason), …) — only when details.excluded is non-empty>
 
 ### Critical
 <must-fix findings from any agent — bullet: **agent** (severity) `file:line`: message [class: …]>
@@ -308,6 +310,7 @@ Write `details.ledger_path` after every review where all agents completed (creat
       "file": "src/screen.lua",
       "line": 335,
       "class": "agent text as UI marker",
+      "anchor": "<the flagged line's text, trimmed, at most 120 characters>",
       "message": "<one line>",
       "status": "open"
     }
@@ -317,7 +320,8 @@ Write `details.ledger_path` after every review where all agents completed (creat
 ```
 
 - `status` is `open`, `fixed` (set when the user's fix lands and the next round confirms it), `accepted` (only when the user says so, with their words in `note`), or `dropped` (refuted in Step 4, with the evidence in `note`).
-- Next round: match new findings to open ones by `class` and `file`; a match is the same finding, not a new one.
+- Next round: a new finding is the same as a recorded one only when `class`, `file` and `anchor` all match. The same class at another line, or in changed code, is a new finding, even when an earlier instance was `accepted`.
+- Never copy a secret value into the ledger (`message`, `anchor`, `checked_fine`, `note`): name the file, line and kind only. If the flagged line holds a secret, write `<redacted>` as its `anchor`.
 
 ## After the report — actions and limits
 

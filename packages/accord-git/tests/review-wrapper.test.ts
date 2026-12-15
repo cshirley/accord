@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { execFile as execFileCb } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import gitReviewContextDef from "../src/defs/git-review-context.js";
 import gitReviewTasksDef from "../src/defs/git-review-tasks.js";
 import type { GitToolExecuteContext } from "../src/framework.js";
 import { formatReviewContext, runGitReviewContext } from "../src/lib/review/context.js";
@@ -124,6 +125,12 @@ describe("accord-git standalone review wrappers", () => {
         expect(details.ledger_exists).toBe(false);
         expect((details.shards ?? []).length).toBeGreaterThan(1);
         const allFiles = (details.shards ?? []).flatMap((shard) => shard.files).sort();
+        for (const shard of details.shards ?? []) {
+          const body = await readFile(shard.diff_path, "utf8");
+          for (const file of allFiles) {
+            expect(body.includes(`diff --git a/${file} `)).toBe(shard.files.includes(file));
+          }
+        }
         expect(allFiles).toEqual(["alpha/file.ts", "beta/file.ts", "gamma/file.ts"]);
         expect(context.text).toContain("Shards:");
 
@@ -160,5 +167,153 @@ describe("accord-git standalone review wrappers", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  test("the tool defs pass since, invariants, ledger_path and shards_path through", async () => {
+    const contextExecute = gitReviewContextDef.execute;
+    const tasksExecute = gitReviewTasksDef.execute;
+    if (!contextExecute || !tasksExecute) throw new Error("execute missing");
+    const dir = await mkdtemp(join(tmpdir(), "accord-review-defs-"));
+    const temps: string[] = [];
+    try {
+      await execFile("git", ["init", "-q", "-b", "main"], { cwd: dir });
+      await writeFile(join(dir, "a.txt"), "one\n", "utf8");
+      await execFile("git", ["add", "a.txt"], { cwd: dir });
+      await execFile("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "i"], {
+        cwd: dir,
+      });
+      await writeFile(join(dir, "a.txt"), "two\n", "utf8");
+      await writeFile(join(dir, "b.txt"), "bee\n", "utf8");
+      const ctx = {
+        cwd: dir,
+        signal: undefined,
+        onUpdate: undefined,
+      } satisfies GitToolExecuteContext;
+
+      const first = await contextExecute({}, ctx);
+      const firstDetails = first.details as {
+        tree: string;
+        ledger_path: string;
+        ledger_exists: boolean;
+        temp_dir: string;
+      };
+      temps.push(firstDetails.temp_dir);
+      expect(firstDetails.ledger_exists).toBe(false);
+      expect(first.text).toContain("(none yet)");
+      await writeFile(firstDetails.ledger_path, "{}\n", "utf8");
+
+      await writeFile(join(dir, "b.txt"), "bee\nfix\n", "utf8");
+      const second = await contextExecute({ since: firstDetails.tree }, ctx);
+      const secondDetails = second.details as {
+        since?: string;
+        ledger_exists: boolean;
+        file_list: string[];
+        temp_dir: string;
+      };
+      temps.push(secondDetails.temp_dir);
+      expect(secondDetails.since).toBe(firstDetails.tree);
+      expect(secondDetails.ledger_exists).toBe(true);
+      expect(secondDetails.file_list).toEqual(["b.txt"]);
+      expect(second.text).toContain("Change-only review");
+      expect(second.text).not.toContain("(none yet)");
+
+      const blank = await runGitReviewContext(dir, { since: "  " });
+      const blankDetails = blank.details as { since?: string; temp_dir: string };
+      temps.push(blankDetails.temp_dir);
+      expect(blankDetails.since).toBeUndefined();
+
+      const tasks = await tasksExecute(
+        {
+          diff_path: "/tmp/diff.patch",
+          source: "local",
+          file_list: ["a.ts"],
+          invariants: ["R1 holds."],
+          ledger_path: "/x/ledger.json",
+        },
+        ctx,
+      );
+      const built = (tasks.details as { tasks: { task: string }[] }).tasks;
+      expect(built.length).toBe(2);
+      for (const task of built) {
+        expect(task.task).toContain("1. R1 holds.");
+        expect(task.task).toContain("/x/ledger.json");
+        expect(task.task).toContain("Depth rules");
+      }
+
+      const badShards = join(dir, "bad-shards.json");
+      await writeFile(
+        badShards,
+        JSON.stringify({ shards: [{ index: "x", files: [], diff_path: "/a" }] }),
+      );
+      const bad = await tasksExecute(
+        {
+          diff_path: "/tmp/diff.patch",
+          source: "local",
+          file_list: ["a.ts"],
+          shards_path: badShards,
+        },
+        ctx,
+      );
+      expect(bad.isError).toBe(true);
+      expect(bad.text).toContain("Could not build review tasks");
+    } finally {
+      for (const temp of temps) await rm(temp, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    ["index not a number", { shards: [{ index: "1", files: ["a"], diff_path: "/a" }] }],
+    ["files not strings", { shards: [{ index: 1, files: [1], diff_path: "/a" }] }],
+    ["files missing", { shards: [{ index: 1, diff_path: "/a" }] }],
+    ["diff_path missing", { shards: [{ index: 1, files: ["a"] }] }],
+    ["no shards key", {}],
+  ])("readReviewShards rejects %s", async (_name, content) => {
+    const dir = await mkdtemp(join(tmpdir(), "accord-review-shapes-"));
+    try {
+      const path = join(dir, "shards.json");
+      await writeFile(path, JSON.stringify(content));
+      expect(() => readReviewShards(path)).toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("formatReviewContext and formatReviewTasks show the new state", () => {
+    const text = formatReviewContext({
+      source: "local",
+      normalized_source: "local",
+      repo_root: "/repo",
+      file_list: ["a.ts"],
+      diff_path: "/tmp/diff.patch",
+      temp_dir: "/tmp",
+      excerpt: "",
+      test_command: null,
+      has_test_files: false,
+      includes_unstaged: false,
+      tree: "b".repeat(40),
+      ledger_path: "/repo/.git/accord-review/ledger.json",
+      ledger_exists: false,
+      untracked: ["a.ts"],
+      excluded: [{ path: ".envrc", reason: "secret-name" }],
+    });
+    expect(text).toContain(`Snapshot tree (pass as since next round): ${"b".repeat(40)}`);
+    expect(text).toContain("ledger.json (none yet)");
+    expect(text).toContain("Untracked files included as new files: a.ts");
+    expect(text).toContain(
+      "Security review incomplete: 1 untracked file(s) not reviewed and not read: .envrc (secret-name)",
+    );
+
+    const summary = formatReviewTasks({
+      tasks: [
+        { agent: "review-code", task: "x", shard: 1 },
+        { agent: "review-security", task: "x", shard: 1 },
+        { agent: "review-code", task: "x", shard: 2 },
+        { agent: "review-security", task: "x", shard: 2 },
+      ],
+      sharded: true,
+    });
+    expect(summary).toContain("Sharded: 2 shard(s)");
+    expect(summary).toContain("subagent task(s): review-code, review-security.");
   });
 });

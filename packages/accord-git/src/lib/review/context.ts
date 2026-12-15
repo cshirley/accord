@@ -69,7 +69,7 @@ export function formatReviewContext(d: {
   }
   if (d.excluded && d.excluded.length > 0) {
     lines.push(
-      `Excluded untracked files (not read; review by hand or git add them): ${d.excluded
+      `Security review incomplete: ${String(d.excluded.length)} untracked file(s) not reviewed and not read: ${d.excluded
         .map((file) => `${file.path} (${file.reason})`)
         .join(", ")}`,
     );
