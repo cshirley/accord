@@ -2,12 +2,10 @@
  * Standalone diff review — core helpers for `/review` skill and `accord review`.
  */
 
-import { execFile as execFileCb } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { promisify } from "node:util";
-import { git, gitRun, isSecretFile } from "../git/helpers.js";
+import { git, gitRoot, gitRun, isSecretFile } from "../git/helpers.js";
 import { containsSecret } from "../state/redact.js";
 import { extractReturnPacketFromSubagentResult } from "../subagent/result/packet.js";
 import { err, ok, type Result } from "../types/result.js";
@@ -21,8 +19,6 @@ const MAX_TEST_OUTPUT_BYTES = 64 * 1024;
 
 export const STANDALONE_REVIEW_DIFF_BASENAME = "diff.patch";
 
-const execFile = promisify(execFileCb);
-
 /**
  * Untracked config-like files whose name suggests a credential. Matched on the basename,
  * case-insensitively. Source files are never excluded by name (a new `verifyToken.ts` must be
@@ -31,9 +27,19 @@ const execFile = promisify(execFileCb);
 const SECRET_NAME_PATTERN =
   /token|secret|passw(?:or)?d|credential|api[_-]?key|private[_-]?key|^\.envrc$|^\.netrc$|^\.npmrc$|^\.pypirc$|^\.pgpass$|auth\.json$|\.tfvars$|\.tfstate(?:\.backup)?$|^id_(?:rsa|dsa|ecdsa|ed25519)|\.p8$|\.jks$|\.ppk$|^kubeconfig|\.kubeconfig$|service[_-]?account.*\.json$|-sa\.json$/i;
 
-/** Extensions reviewed whatever their name; only a content match keeps them out. */
+/**
+ * Program-source extensions, reviewed whatever their name (a `verifyToken.ts` is code); only a
+ * content match keeps them out. Notes and shell scripts (`passwords.md`, `set-credentials.sh`)
+ * are left to the name check: they often hold credentials in forms a content scan misses.
+ */
 const SOURCE_FILE_PATTERN =
-  /\.(?:[cm]?[jt]sx?|py|go|rs|lua|rb|java|kts?|swift|c|cc|cpp|h|hpp|cs|php|scala|sh|bash|zsh|fish|md|mdx)$/i;
+  /\.(?:[cm]?[jt]sx?|py|go|rs|lua|rb|java|kts?|swift|c|cc|cpp|h|hpp|cs|php|scala|vue|svelte|astro|dart|exs?|erl|hs|ml|clj[cs]?|sql|html?|css|scss|less|zig|nim|jl|groovy|gradle|proto|graphql)$/i;
+
+/**
+ * Diff the bytes the repository stores. A textconv driver (sops, gpg) would otherwise put
+ * decrypted content in a diff that leaves the machine, past the secret scan.
+ */
+const RAW_DIFF_FLAGS = ["--no-textconv", "--no-ext-diff", "--no-color"];
 
 /** Untracked files above this size are listed, not diffed. */
 export const STANDALONE_REVIEW_MAX_UNTRACKED_BYTES = 256 * 1024;
@@ -55,8 +61,31 @@ export function isLikelySecretPath(path: string): boolean {
 
 export type StandaloneReviewExcludedFile = {
   path: string;
-  reason: "secret-name" | "secret-content" | "too-large" | "over-budget" | "nested-repo";
+  reason:
+    | "secret-name"
+    | "secret-content"
+    | "too-large"
+    | "over-budget"
+    | "nested-repo"
+    | "unreadable";
 };
+
+/**
+ * An excluded file for display: control characters escaped, so a crafted name (ESC, CR, OSC)
+ * can't rewrite the warning that lists it.
+ */
+export function formatStandaloneReviewExcluded(files: StandaloneReviewExcludedFile[]): string {
+  return files.map((file) => `${escapeControlChars(file.path)} (${file.reason})`).join(", ");
+}
+
+function escapeControlChars(text: string): string {
+  let out = "";
+  for (const char of text) {
+    const code = char.charCodeAt(0);
+    out += code < 0x20 || code === 0x7f ? `\\x${code.toString(16).padStart(2, "0")}` : char;
+  }
+  return out;
+}
 
 export type StandaloneReviewLocalLayer = "staged" | "unstaged";
 
@@ -183,11 +212,9 @@ export async function resolveStandaloneReviewTestCommand(
   }
 }
 
+/** `--name-only -z` output: NUL-separated, so non-ASCII and odd names come back unquoted. */
 function parseGitNameOnly(raw: string): string[] {
-  return raw
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  return raw.split("\0").filter(Boolean);
 }
 
 function mergeUniquePaths(...lists: string[][]): string[] {
@@ -213,8 +240,8 @@ function formatLabeledLocalDiff(
 async function collectLocalReviewDiff(
   cwd: string,
 ): Promise<{ raw_diff: string; file_list: string[]; local_layers: StandaloneReviewLocalLayer[] }> {
-  const staged = await git(["diff", "--cached"], cwd);
-  const unstaged = await git(["diff"], cwd);
+  const staged = await git(["diff", ...RAW_DIFF_FLAGS, "--cached"], cwd);
+  const unstaged = await git(["diff", ...RAW_DIFF_FLAGS], cwd);
   const local_layers: StandaloneReviewLocalLayer[] = [];
   if (staged.trim()) {
     local_layers.push("staged");
@@ -223,8 +250,8 @@ async function collectLocalReviewDiff(
     local_layers.push("unstaged");
   }
   const layerFiles = mergeUniquePaths(
-    parseGitNameOnly(await git(["diff", "--cached", "--name-only"], cwd)),
-    parseGitNameOnly(await git(["diff", "--name-only"], cwd)),
+    parseGitNameOnly(await git(["diff", "--cached", "--name-only", "-z"], cwd)),
+    parseGitNameOnly(await git(["diff", "--name-only", "-z"], cwd)),
   );
 
   let hasHead = true;
@@ -235,8 +262,8 @@ async function collectLocalReviewDiff(
   }
 
   if (hasHead) {
-    const headDiff = await git(["diff", "HEAD"], cwd);
-    const headFiles = parseGitNameOnly(await git(["diff", "--name-only", "HEAD"], cwd));
+    const headDiff = await git(["diff", ...RAW_DIFF_FLAGS, "HEAD"], cwd);
+    const headFiles = parseGitNameOnly(await git(["diff", "--name-only", "-z", "HEAD"], cwd));
     if (headDiff.trim() || headFiles.length > 0) {
       return {
         raw_diff: headDiff,
@@ -256,10 +283,7 @@ async function collectLocalReviewDiff(
 /** `git diff --no-index` exits 1 when the files differ, which is always the case here. */
 async function untrackedFileDiff(root: string, path: string): Promise<string> {
   try {
-    await execFile("git", ["diff", "--no-index", "--", "/dev/null", path], {
-      cwd: root,
-      maxBuffer: 10 * 1024 * 1024,
-    });
+    await gitRun(["diff", ...RAW_DIFF_FLAGS, "--no-index", "--", "/dev/null", path], root);
     return "";
   } catch (error) {
     const failure = error as { code?: number; stdout?: string };
@@ -272,19 +296,30 @@ async function untrackedFileDiff(root: string, path: string): Promise<string> {
 
 type UntrackedCandidate = { path: string; size: number; symlink: boolean };
 
+/** Program source first, so build output and dependencies don't use up the file budget. */
+function budgetOrder(a: UntrackedCandidate, b: UntrackedCandidate): number {
+  return Number(!SOURCE_FILE_PATTERN.test(a.path)) - Number(!SOURCE_FILE_PATTERN.test(b.path));
+}
+
 /**
  * Untracked, non-ignored files, sorted out by name and size only (no file is read). Paths are
- * repository-relative: every call runs from the repository root.
+ * repository-relative: every call runs from the repository root. A file that can't be stat'ed
+ * (removed meanwhile, unreadable directory) is listed as unreadable, not fatal.
  */
 async function listUntrackedCandidates(root: string): Promise<{
   candidates: UntrackedCandidate[];
   excluded: StandaloneReviewExcludedFile[];
 }> {
-  const listed = (await git(["ls-files", "--others", "--exclude-standard", "-z"], root))
-    .split("\0")
-    .filter(Boolean);
+  const { stdout, stderr } = await gitRun(
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+    root,
+  );
+  const listed = stdout.split("\0").filter(Boolean);
   const candidates: UntrackedCandidate[] = [];
-  const excluded: StandaloneReviewExcludedFile[] = [];
+  const excluded: StandaloneReviewExcludedFile[] = unreadableDirectories(stderr).map((path) => ({
+    path,
+    reason: "unreadable",
+  }));
   for (const path of listed) {
     if (path.endsWith("/")) {
       excluded.push({ path, reason: "nested-repo" });
@@ -294,7 +329,13 @@ async function listUntrackedCandidates(root: string): Promise<{
       excluded.push({ path, reason: "secret-name" });
       continue;
     }
-    const stats = await lstat(join(root, path));
+    let stats: Awaited<ReturnType<typeof lstat>>;
+    try {
+      stats = await lstat(join(root, path));
+    } catch {
+      excluded.push({ path, reason: "unreadable" });
+      continue;
+    }
     if (stats.isFile() && stats.size > STANDALONE_REVIEW_MAX_UNTRACKED_BYTES) {
       excluded.push({ path, reason: "too-large" });
       continue;
@@ -304,41 +345,73 @@ async function listUntrackedCandidates(root: string): Promise<{
   return { candidates, excluded };
 }
 
+/** `ls-files` warns `could not open directory 'x/': Permission denied` and skips the directory. */
+function unreadableDirectories(stderr: string): string[] {
+  return [...stderr.matchAll(/could not open directory '([^']+)'/g)].map((match) => match[1]);
+}
+
 /**
- * New-file diffs for the candidates, within the file and byte budget. Each file's content is
- * scanned for secrets first; a hit is excluded and its content goes nowhere. A symlink is never
- * followed: its link text is what is scanned and diffed.
+ * New-file diffs for the candidates, within the file and byte budget. Each file's content, and
+ * then the diff git produced for it, is scanned for secrets; a hit is excluded and its content
+ * goes nowhere. A symlink is never followed: its link text is what is scanned and diffed.
  */
 async function readUntrackedDiffs(
   root: string,
   candidates: UntrackedCandidate[],
 ): Promise<{ raw_diff: string; files: string[]; excluded: StandaloneReviewExcludedFile[] }> {
-  const parts: string[] = [];
-  const files: string[] = [];
-  const excluded: StandaloneReviewExcludedFile[] = [];
+  type Outcome = { diff: string } | { reason: StandaloneReviewExcludedFile["reason"] };
+  const outcomes = new Map<string, Outcome>();
+  let reviewedCount = 0;
   let totalBytes = 0;
-  for (const candidate of candidates) {
+  // Spend the budget on program source first; report in path order.
+  for (const candidate of [...candidates].sort(budgetOrder)) {
     if (
-      files.length >= STANDALONE_REVIEW_MAX_UNTRACKED_FILES ||
+      reviewedCount >= STANDALONE_REVIEW_MAX_UNTRACKED_FILES ||
       totalBytes + candidate.size > STANDALONE_REVIEW_MAX_UNTRACKED_TOTAL_BYTES
     ) {
-      excluded.push({ path: candidate.path, reason: "over-budget" });
+      outcomes.set(candidate.path, { reason: "over-budget" });
       continue;
     }
-    const absolute = join(root, candidate.path);
-    const content = candidate.symlink ? await readlink(absolute) : await readFile(absolute, "utf8");
-    if (containsSecret(content)) {
-      excluded.push({ path: candidate.path, reason: "secret-content" });
-      continue;
-    }
-    const diff = await untrackedFileDiff(root, candidate.path);
-    if (diff.trim()) {
-      parts.push(diff.trimEnd());
-      files.push(candidate.path);
+    const outcome = await readUntrackedDiff(root, candidate);
+    outcomes.set(candidate.path, outcome);
+    if ("diff" in outcome && outcome.diff.trim()) {
+      reviewedCount += 1;
       totalBytes += candidate.size;
     }
   }
+  const parts: string[] = [];
+  const files: string[] = [];
+  const excluded: StandaloneReviewExcludedFile[] = [];
+  for (const { path } of candidates) {
+    const outcome = outcomes.get(path);
+    if (outcome === undefined) continue;
+    if ("reason" in outcome) {
+      excluded.push({ path, reason: outcome.reason });
+    } else if (outcome.diff.trim()) {
+      parts.push(outcome.diff.trimEnd());
+      files.push(path);
+    }
+  }
   return { raw_diff: parts.join("\n"), files, excluded };
+}
+
+async function readUntrackedDiff(
+  root: string,
+  candidate: UntrackedCandidate,
+): Promise<{ diff: string } | { reason: StandaloneReviewExcludedFile["reason"] }> {
+  const absolute = join(root, candidate.path);
+  let diff: string;
+  try {
+    const content = candidate.symlink ? await readlink(absolute) : await readFile(absolute, "utf8");
+    if (containsSecret(content)) {
+      return { reason: "secret-content" };
+    }
+    diff = await untrackedFileDiff(root, candidate.path);
+  } catch {
+    return { reason: "unreadable" };
+  }
+  // The file may have changed between the read and the diff: scan what is passed on.
+  return containsSecret(diff) ? { reason: "secret-content" } : { diff };
 }
 
 function joinDiffs(...diffs: string[]): string {
@@ -347,8 +420,103 @@ function joinDiffs(...diffs: string[]): string {
 }
 
 /** The repository root; every git call in a review runs from it, so paths are root-relative. */
-async function reviewRoot(cwd: string): Promise<string> {
-  return (await git(["rev-parse", "--show-toplevel"], cwd)).trim();
+const reviewRoot = (cwd: string): Promise<string> => gitRoot(cwd);
+
+/**
+ * Why the ladder found nothing to review. `excluded` lists untracked files left out; a missing
+ * origin/HEAD is kept as `branch_error` so callers can still tell "nothing" from "broken".
+ */
+type StandaloneReviewEmpty = {
+  excluded: StandaloneReviewExcludedFile[];
+  branch_error?: unknown;
+};
+
+type StandaloneReviewGathered =
+  | { kind: "diff"; diff: StandaloneReviewDiff }
+  | { kind: "empty"; empty: StandaloneReviewEmpty };
+
+async function collectStandaloneReviewDiff(root: string): Promise<StandaloneReviewGathered> {
+  const local = await collectLocalReviewDiff(root);
+  const listing = await listUntrackedCandidates(root);
+
+  if (local.raw_diff.trim() || local.file_list.length > 0) {
+    const untracked = await readUntrackedDiffs(root, listing.candidates);
+    const normalized_source: StandaloneReviewNormalizedSource = "local";
+    return {
+      kind: "diff",
+      diff: {
+        raw_diff: joinDiffs(local.raw_diff, untracked.raw_diff),
+        file_list: mergeUniquePaths(local.file_list, untracked.files),
+        normalized_source,
+        source: resolveStandaloneReviewSourceAlias(normalized_source, local.local_layers),
+        local_layers: local.local_layers,
+        untracked: untracked.files,
+        excluded: [...listing.excluded, ...untracked.excluded],
+      },
+    };
+  }
+
+  // No origin/HEAD (a new repo, no remote) fails this step; untracked files still get a review.
+  let branchDiff = "";
+  let branchFiles: string[] = [];
+  let branchError: unknown;
+  try {
+    branchDiff = await git(["diff", ...RAW_DIFF_FLAGS, "origin/HEAD...HEAD"], root);
+    branchFiles = parseGitNameOnly(
+      await git(["diff", "--name-only", "-z", "origin/HEAD...HEAD"], root),
+    );
+  } catch (error) {
+    branchError = error;
+  }
+
+  if (branchDiff.trim() || branchFiles.length > 0) {
+    return {
+      kind: "diff",
+      diff: {
+        raw_diff: branchDiff,
+        file_list: branchFiles,
+        normalized_source: "branch",
+        source: "branch",
+        untracked: [],
+        excluded: listing.excluded,
+      },
+    };
+  }
+
+  const untracked = await readUntrackedDiffs(root, listing.candidates);
+  const excluded = [...listing.excluded, ...untracked.excluded];
+  if (untracked.files.length > 0) {
+    return {
+      kind: "diff",
+      diff: {
+        raw_diff: joinDiffs(untracked.raw_diff),
+        file_list: untracked.files,
+        normalized_source: "local",
+        source: "local",
+        local_layers: [],
+        untracked: untracked.files,
+        excluded,
+      },
+    };
+  }
+  return {
+    kind: "empty",
+    empty: { excluded, ...(branchError !== undefined ? { branch_error: branchError } : {}) },
+  };
+}
+
+function emptyLadderError(empty: StandaloneReviewEmpty): string {
+  if (empty.excluded.length > 0) {
+    return `No reviewable diff: only excluded untracked files (${formatStandaloneReviewExcluded(empty.excluded)}).`;
+  }
+  if (empty.branch_error !== undefined) {
+    return `Failed to gather git diff: ${errorText(empty.branch_error)}`;
+  }
+  return "No diff found (local changes vs HEAD, or origin/HEAD...HEAD).";
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -360,74 +528,10 @@ export async function gatherStandaloneReviewDiff(
   cwd: string,
 ): Promise<Result<StandaloneReviewDiff>> {
   try {
-    const root = await reviewRoot(cwd);
-    const local = await collectLocalReviewDiff(root);
-    const listing = await listUntrackedCandidates(root);
-
-    if (local.raw_diff.trim() || local.file_list.length > 0) {
-      const untracked = await readUntrackedDiffs(root, listing.candidates);
-      const normalized_source: StandaloneReviewNormalizedSource = "local";
-      return ok({
-        raw_diff: joinDiffs(local.raw_diff, untracked.raw_diff),
-        file_list: mergeUniquePaths(local.file_list, untracked.files),
-        normalized_source,
-        source: resolveStandaloneReviewSourceAlias(normalized_source, local.local_layers),
-        local_layers: local.local_layers,
-        untracked: untracked.files,
-        excluded: [...listing.excluded, ...untracked.excluded],
-      });
-    }
-
-    // No origin/HEAD (a new repo, no remote) fails this step; untracked files still get a review.
-    let branchDiff = "";
-    let branchFiles: string[] = [];
-    let branchError: unknown;
-    try {
-      branchDiff = await git(["diff", "origin/HEAD...HEAD"], root);
-      branchFiles = parseGitNameOnly(
-        await git(["diff", "--name-only", "origin/HEAD...HEAD"], root),
-      );
-    } catch (error) {
-      branchError = error;
-    }
-
-    if (branchDiff.trim() || branchFiles.length > 0) {
-      return ok({
-        raw_diff: branchDiff,
-        file_list: branchFiles,
-        normalized_source: "branch",
-        source: "branch",
-        untracked: [],
-        excluded: listing.excluded,
-      });
-    }
-
-    const untracked = await readUntrackedDiffs(root, listing.candidates);
-    const excluded = [...listing.excluded, ...untracked.excluded];
-    if (untracked.files.length > 0) {
-      return ok({
-        raw_diff: joinDiffs(untracked.raw_diff),
-        file_list: untracked.files,
-        normalized_source: "local",
-        source: "local",
-        local_layers: [],
-        untracked: untracked.files,
-        excluded,
-      });
-    }
-
-    if (excluded.length > 0) {
-      return err(
-        `No reviewable diff: only excluded untracked files (${excluded.map((file) => file.path).join(", ")}).`,
-      );
-    }
-    if (branchError !== undefined) {
-      throw branchError;
-    }
-    return err("No diff found (local changes vs HEAD, or origin/HEAD...HEAD).");
+    const gathered = await collectStandaloneReviewDiff(await reviewRoot(cwd));
+    return gathered.kind === "diff" ? ok(gathered.diff) : err(emptyLadderError(gathered.empty));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return err(`Failed to gather git diff: ${message}`);
+    return err(`Failed to gather git diff: ${errorText(error)}`);
   }
 }
 
@@ -486,12 +590,21 @@ async function snapshotGitEnv(root: string, stateDir: string): Promise<NodeJS.Pr
 /** git exits 0 after only warning about an unreadable directory, then leaves its files out. */
 const UNREADABLE_WARNING = /permission denied|could not open directory/i;
 
+/** Stage-0 entries of `git ls-files -s -z` (conflicted paths are taken from the working tree). */
+function mergedIndexEntries(raw: string): string {
+  const entries = raw.split("\0").filter((entry) => /^\d+ [0-9a-f]+ 0\t/.test(entry));
+  return entries.length > 0 ? `${entries.join("\0")}\0` : "";
+}
+
 /**
- * Hash what this round reviewed into the review store and return the tree hash: HEAD, plus
- * every tracked change, plus only the untracked files that were reviewed (`reviewedUntracked`).
- * Unreviewed untracked files (excluded ones, or any on a branch round) stay out, so they show up
- * in a later round's delta once they are reviewed. Starts from HEAD, not the real index: stat
- * data can't hide a same-size edit, and the user's index is never touched.
+ * Hash what this round reviewed into the review store and return the tree hash. The temporary
+ * index starts as a copy of the real index's entries, so staged, intent-to-add and
+ * `git rm --cached` paths are as the round's diff showed them; then the working-tree side of each
+ * unstaged change (`git diff --name-only` against the real index, which leaves out skip-worktree
+ * and assume-unchanged entries) and the reviewed untracked files are added. Nothing the round did
+ * not show is read: excluded or unreviewed untracked files, and files removed from the index,
+ * stay out and show up in a later round's delta only once they are reviewed. Entries are copied
+ * without stat data, so a same-size edit can't hide; the user's index is never written.
  */
 export async function snapshotStandaloneReviewTree(
   cwd: string,
@@ -503,25 +616,21 @@ export async function snapshotStandaloneReviewTree(
   const work = await mkdtemp(join(tmpdir(), "accord-review-snap-"));
   const indexEnv = { ...env, GIT_INDEX_FILE: join(work, "index") };
   try {
-    let hasHead = true;
-    try {
-      await gitRun(["rev-parse", "--verify", "-q", "HEAD"], root, { env: indexEnv });
-    } catch {
-      hasHead = false;
+    const entries = mergedIndexEntries((await gitRun(["ls-files", "-s", "-z"], root)).stdout);
+    const unstaged = parseGitNameOnly((await gitRun(["diff", "--name-only", "-z"], root)).stdout);
+    await gitRun(["read-tree", "--empty"], root, { env: indexEnv });
+    if (entries) {
+      await gitRun(["update-index", "-z", "--index-info"], root, { env: indexEnv, input: entries });
     }
-    await gitRun(hasHead ? ["read-tree", "HEAD"] : ["read-tree", "--empty"], root, {
-      env: indexEnv,
-    });
-    // Runs from the root, so `add -u` covers the whole tree (a `:/` pathspec fails when HEAD
-    // tracks no files).
-    const steps = [["add", "-u"]];
-    if (reviewedUntracked.length > 0) {
-      steps.push(["add", "--", ...reviewedUntracked.map((path) => `:(top,literal)${path}`)]);
-    }
-    for (const args of steps) {
-      const { stderr } = await gitRun(args, root, { env: indexEnv });
+    const paths = mergeUniquePaths(unstaged, reviewedUntracked);
+    if (paths.length > 0) {
+      const { stderr } = await gitRun(
+        ["--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        root,
+        { env: indexEnv, input: `${paths.join("\0")}\0` },
+      );
       if (UNREADABLE_WARNING.test(stderr)) {
-        throw new Error(`git ${args[0]} could not read part of the tree: ${stderr.slice(0, 200)}`);
+        throw new Error(`git add could not read part of the tree: ${stderr.slice(0, 200)}`);
       }
     }
     const tree = (await gitRun(["write-tree"], root, { env: indexEnv })).stdout.trim();
@@ -553,35 +662,44 @@ export async function diffStandaloneReviewSnapshots(
       `since tree ${since} is not in the review store (${stateDir}); run a full review instead`,
     );
   }
-  const raw_diff = (await gitRun(["diff", since, tree], root, { env })).stdout;
-  const file_list = parseGitNameOnly(
-    (await gitRun(["diff", "--name-only", since, tree], root, { env })).stdout,
-  );
-  return ok({ raw_diff, file_list });
+  try {
+    const raw_diff = (await gitRun(["diff", ...RAW_DIFF_FLAGS, since, tree], root, { env })).stdout;
+    const file_list = parseGitNameOnly(
+      (await gitRun(["diff", "--name-only", "-z", since, tree], root, { env })).stdout,
+    );
+    return ok({ raw_diff, file_list });
+  } catch (error) {
+    return err(`Failed to diff review snapshots: ${errorText(error)}`);
+  }
 }
 
 export async function prepareStandaloneReviewContext(
   cwd: string,
   options: { since?: string } = {},
 ): Promise<Result<StandaloneReviewPreparedContext>> {
-  const gathered = await gatherStandaloneReviewDiff(cwd);
+  let gathered: StandaloneReviewGathered;
+  try {
+    gathered = await collectStandaloneReviewDiff(await reviewRoot(cwd));
+  } catch (error) {
+    return err(`Failed to gather git diff: ${errorText(error)}`);
+  }
   let base: StandaloneReviewDiff;
-  if (gathered.ok) {
-    base = gathered.value;
+  if (gathered.kind === "diff") {
+    base = gathered.diff;
   } else if (options.since) {
     // Fixes committed since the last round: the tree is clean (or origin/HEAD is missing), but
-    // the delta isn't. Nothing untracked is reviewed or snapshotted; a broken repo still fails
-    // at the snapshot below.
+    // the delta isn't. Only "nothing to review" lands here; real git failures returned above.
+    // Excluded untracked files are kept, so the report still says the review is incomplete.
     base = {
       raw_diff: "",
       file_list: [],
       normalized_source: "branch",
       source: "branch",
       untracked: [],
-      excluded: [],
+      excluded: gathered.empty.excluded,
     };
   } else {
-    return gathered;
+    return err(emptyLadderError(gathered.empty));
   }
 
   let state_dir: string;

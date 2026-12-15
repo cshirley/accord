@@ -42,14 +42,18 @@ export async function git(args: string[], cwd: string, signal?: AbortSignal): Pr
 export async function gitRun(
   args: string[],
   cwd: string,
-  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
+  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; input?: string } = {},
 ): Promise<{ stdout: string; stderr: string }> {
-  const { stdout, stderr } = await execFile("git", args, {
+  const running = execFile("git", args, {
     cwd,
     signal: options.signal,
     env: options.env,
     maxBuffer: 10 * 1024 * 1024,
   });
+  if (options.input !== undefined) {
+    running.child.stdin?.end(options.input);
+  }
+  const { stdout, stderr } = await running;
   return { stdout, stderr };
 }
 

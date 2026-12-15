@@ -2,6 +2,7 @@ import { execFile as execFileCb } from "node:child_process";
 import { promisify } from "node:util";
 import {
   buildStandaloneReviewTasks,
+  formatStandaloneReviewExcluded,
   isStandaloneReviewTestFile,
   parseStandaloneReviewAgentResult,
   prepareStandaloneReviewContext,
@@ -34,7 +35,7 @@ export async function runReviewCommand(
   if (review.excluded && review.excluded.length > 0) {
     cliNotify(
       "warning",
-      `Not reviewed (untracked, not read): ${review.excluded.map((file) => `${file.path} (${file.reason})`).join(", ")}`,
+      `Not reviewed (untracked, not passed on): ${formatStandaloneReviewExcluded(review.excluded)}`,
     );
   }
   cliNotify(

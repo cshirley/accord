@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { execFile as execFileCb } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +19,7 @@ import {
   buildShardedStandaloneReviewTasks,
   buildStandaloneReviewTasks,
   excerptStandaloneReviewDiff,
+  formatStandaloneReviewExcluded,
   gatherStandaloneReviewDiff,
   isLikelySecretPath,
   isStandaloneReviewTestFile,
@@ -19,6 +30,7 @@ import {
   STANDALONE_REVIEW_MAX_DIFF_BYTES,
   STANDALONE_REVIEW_MAX_UNTRACKED_BYTES,
   STANDALONE_REVIEW_MAX_UNTRACKED_FILES,
+  STANDALONE_REVIEW_MAX_UNTRACKED_TOTAL_BYTES,
   synthesizeStandaloneReviewReport,
   writeStandaloneReviewDiffFile,
 } from "../src/review/standalone.js";
@@ -665,6 +677,7 @@ describe("standalone review: briefs", () => {
     for (const task of tasks) {
       expect(task.task).toContain("/repo/.git/accord-review/ledger.json");
       expect(task.task).toContain("marked fixed");
+      expect(task.task).toContain("(its `anchor`) is unchanged");
     }
   });
 
@@ -764,6 +777,15 @@ describe("standalone review: what reaches reviewers", () => {
     ["db-password.txt", true],
     ["client-secret.yaml", true],
     ["sdlc-factory/claude-oauth-token", true],
+    ["notes/passwords.md", true],
+    ["scripts/set-credentials.sh", true],
+    ["putty.ppk", true],
+    ["prod.kubeconfig", true],
+    ["service-account-prod.json", true],
+    ["prod.tfstate.backup", true],
+    [".pypirc", true],
+    ["id_rsa", true],
+    ["ID_ED25519", true],
     // Source files are reviewed whatever their name (their content is scanned instead).
     ["src/auth/verifyToken.ts", false],
     ["src/auth/passwordReset.ts", false],
@@ -772,6 +794,11 @@ describe("standalone review: what reaches reviewers", () => {
     ["src/screen.lua", false],
     ["tokens/readme.md", false],
     [".npmrc.example", false],
+    ["src/components/PasswordInput.vue", false],
+    ["lib/auth_token.dart", false],
+    ["db/tokens.sql", false],
+    ["foo.npmrc", false],
+    ["mykubeconfig.yaml", false],
   ])("isLikelySecretPath(%p) is %p", (path, expected) => {
     expect(isLikelySecretPath(path)).toBe(expected);
   });
@@ -936,6 +963,8 @@ describe("standalone review: snapshot safety and rounds", () => {
       await writeFile(join(repo.dir, "tracked.txt"), "unstaged edit\n", "utf8");
       await writeFile(join(repo.dir, "fresh.txt"), "UNIQUE-UNTRACKED-CONTENT\n", "utf8");
       const indexBefore = await runGitCapture(repo.dir, ["ls-files", "--stage"]);
+      const headBefore = await runGitCapture(repo.dir, ["rev-parse", "HEAD"]);
+      const refsBefore = await runGitCapture(repo.dir, ["for-each-ref"]);
       const cachedBefore = await runGitCapture(repo.dir, ["diff", "--cached"]);
       const objectsBefore = await runGitCapture(repo.dir, ["count-objects", "-v"]);
       const snapDirsBefore = (await readdir(tmpdir())).filter((n) =>
@@ -947,6 +976,8 @@ describe("standalone review: snapshot safety and rounds", () => {
       if (!prepared.ok) return;
       try {
         expect(await runGitCapture(repo.dir, ["ls-files", "--stage"])).toBe(indexBefore);
+        expect(await runGitCapture(repo.dir, ["rev-parse", "HEAD"])).toBe(headBefore);
+        expect(await runGitCapture(repo.dir, ["for-each-ref"])).toBe(refsBefore);
         expect(await runGitCapture(repo.dir, ["diff", "--cached"])).toBe(cachedBefore);
         expect(await runGitCapture(repo.dir, ["count-objects", "-v"])).toBe(objectsBefore);
         const blob = (await runGitCapture(repo.dir, ["hash-object", "fresh.txt"])).trim();
@@ -1084,6 +1115,331 @@ describe("standalone review: snapshot safety and rounds", () => {
     for (const task of tasks) {
       expect(task.task).not.toContain("Depth rules");
       expect(task.task).not.toContain("siblings_checked");
+      expect(task.task).not.toContain("Invariants this change must keep");
+      expect(task.task).not.toContain("Earlier rounds of this review");
     }
   });
+});
+
+async function prepareOk(
+  dir: string,
+  options: { since?: string } = {},
+): Promise<Awaited<ReturnType<typeof prepareStandaloneReviewContext>> & { ok: true }> {
+  const prepared = await prepareStandaloneReviewContext(dir, options);
+  if (!prepared.ok) {
+    throw new Error(`prepare failed: ${prepared.error}`);
+  }
+  await prepared.value.cleanup();
+  return prepared;
+}
+
+const isRoot = process.getuid?.() === 0;
+
+describe("standalone review: the snapshot holds what the round showed", () => {
+  test("staged-new and intent-to-add files are in the snapshot; later edits reach the since round", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "new.ts"), "export const n = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "new.ts"]);
+      await writeFile(join(repo.dir, "ita.ts"), "export const i = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "-N", "ita.ts"]);
+      const first = await prepareOk(repo.dir);
+      expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual([
+        "ita.ts",
+        "new.ts",
+        "tracked.txt",
+      ]);
+
+      await writeFile(join(repo.dir, "new.ts"), "export const n = 2;\n", "utf8");
+      await writeFile(join(repo.dir, "ita.ts"), "export const i = 2;\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect([...second.value.file_list].sort()).toEqual(["ita.ts", "new.ts"]);
+      expect(second.value.raw_diff).toContain("+export const n = 2;");
+      expect(second.value.raw_diff).toContain("+export const i = 2;");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("unborn HEAD: staged files are snapshotted, so the next round shows their edits", async () => {
+    const repo = await createBareTestRepo();
+    try {
+      await writeFile(join(repo.dir, "a.ts"), "export const a = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "a.ts"]);
+      const first = await prepareOk(repo.dir);
+      expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual(["a.ts"]);
+      await writeFile(join(repo.dir, "a.ts"), "export const a = 2;\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.file_list).toEqual(["a.ts"]);
+      expect(second.value.raw_diff).toContain("+export const a = 2;");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("staging a reviewed untracked file between rounds is no change", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "new.ts"), "export const n = 1;\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      await runGit(repo.dir, ["add", "new.ts"]);
+      const second = await prepareStandaloneReviewContext(repo.dir, { since: first.value.tree });
+      expect(second.ok).toBe(false);
+      if (second.ok) return;
+      expect(second.error).toContain("No changes since the last review");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test.each([
+    ["plain", false],
+    ["ignored", true],
+  ])(
+    "a file removed with git rm --cached never reaches a later round (%s)",
+    async (_label, ignore) => {
+      const repo = await repoWithCommit();
+      try {
+        await writeFile(join(repo.dir, "settings.txt"), "harmless=1\n", "utf8");
+        await runGit(repo.dir, ["add", "settings.txt"]);
+        await runGit(repo.dir, ["commit", "-m", "settings"]);
+        await runGit(repo.dir, ["rm", "-q", "--cached", "settings.txt"]);
+        if (ignore) {
+          await writeFile(join(repo.dir, ".gitignore"), "settings.txt\n", "utf8");
+        }
+        await writeFile(join(repo.dir, "settings.txt"), "API_TOKEN=SENTINELold123\n", "utf8");
+        const first = await prepareOk(repo.dir);
+        expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).not.toContain(
+          "settings.txt",
+        );
+        expect(first.value.raw_diff).not.toContain("SENTINEL");
+
+        await writeFile(join(repo.dir, "settings.txt"), "API_TOKEN=SENTINELnew456\n", "utf8");
+        await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+        await runGit(repo.dir, ["commit", "-qam", "drop settings"]);
+        await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+        const second = await prepareOk(repo.dir, { since: first.value.tree });
+        expect(second.value.raw_diff).not.toContain("SENTINEL");
+      } finally {
+        await repo.cleanup();
+      }
+    },
+  );
+
+  test("a skip-worktree file's local edit stays out of the snapshot", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "db.yml"), "password: from-repo\n", "utf8");
+      await runGit(repo.dir, ["add", "db.yml"]);
+      await runGit(repo.dir, ["commit", "-m", "db"]);
+      await runGit(repo.dir, ["update-index", "--skip-worktree", "db.yml"]);
+      await writeFile(join(repo.dir, "db.yml"), "password: LOCAL-SENTINEL\n", "utf8");
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.raw_diff).not.toContain("LOCAL-SENTINEL");
+      await writeFile(join(repo.dir, "db.yml"), "password: LOCAL-SENTINEL-2\n", "utf8");
+      await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.file_list).toEqual(["tracked.txt"]);
+      expect(second.value.raw_diff).not.toContain("LOCAL-SENTINEL");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("diff drivers are off: a textconv filter never decrypts into the review diff", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, ".gitattributes"), "*.enc diff=dec\n", "utf8");
+      await runGit(repo.dir, ["config", "diff.dec.textconv", "sed s/CIPHER/PLAIN-SENTINEL/"]);
+      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v1\n", "utf8");
+      await runGit(repo.dir, ["add", ".gitattributes", "tracked.enc"]);
+      await runGit(repo.dir, ["commit", "-m", "enc"]);
+      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v2\n", "utf8");
+      await writeFile(join(repo.dir, "new.enc"), "CIPHER-new\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.untracked).toEqual(["new.enc"]);
+      expect(first.value.raw_diff).toContain("+CIPHER-v2");
+      expect(first.value.raw_diff).toContain("+CIPHER-new");
+      expect(first.value.raw_diff).not.toContain("PLAIN-SENTINEL");
+      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v3\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.raw_diff).toContain("+CIPHER-v3");
+      expect(second.value.raw_diff).not.toContain("PLAIN-SENTINEL");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("non-ASCII tracked paths come back unquoted, in full and since rounds", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "é.ts"), "export const e = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "é.ts"]);
+      await runGit(repo.dir, ["commit", "-m", "e"]);
+      await writeFile(join(repo.dir, "é.ts"), "export const e = 2;\n", "utf8");
+      await writeFile(join(repo.dir, "ü.ts"), "export const u = 1;\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.file_list).toEqual(["é.ts", "ü.ts"]);
+      await writeFile(join(repo.dir, "ü.ts"), "export const u = 2;\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.file_list).toEqual(["ü.ts"]);
+      expect(second.value.untracked).toEqual(["ü.ts"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+});
+
+describe("standalone review: since rounds and failures", () => {
+  test("a since round with only excluded untracked files still reports them", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await writeFile(join(repo.dir, ".envrc"), "x\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.excluded).toEqual([{ path: ".envrc", reason: "secret-name" }]);
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\nfix\n", "utf8");
+      await runGit(repo.dir, ["commit", "-am", "fix"]);
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.excluded).toEqual([{ path: ".envrc", reason: "secret-name" }]);
+      expect(second.value.raw_diff).toContain("+fix");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test.skipIf(isRoot)(
+    "an unreadable untracked file is listed, and tracked changes are still reviewed",
+    async () => {
+      const repo = await repoWithCommit();
+      const locked = join(repo.dir, "locked.txt");
+      try {
+        await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+        await writeFile(locked, "locked\n", "utf8");
+        await chmod(locked, 0o000);
+        const result = await gatherStandaloneReviewDiff(repo.dir);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.value.excluded).toEqual([{ path: "locked.txt", reason: "unreadable" }]);
+        expect(result.value.raw_diff).toContain("+v2");
+      } finally {
+        await chmod(locked, 0o644);
+        await repo.cleanup();
+      }
+    },
+  );
+
+  test.skipIf(isRoot)(
+    "files excluded by name or size, and untracked files on a branch round, are never opened",
+    async () => {
+      const repo = await repoWithOrigin();
+      const unreadable = ["claude-oauth-token", "big.txt", "scratch.txt"].map((name) =>
+        join(repo.dir, name),
+      );
+      try {
+        await writeFile(unreadable[0], "SENTINEL\n", "utf8");
+        await writeFile(unreadable[1], "x".repeat(STANDALONE_REVIEW_MAX_UNTRACKED_BYTES + 1));
+        await writeFile(unreadable[2], "scratch\n", "utf8");
+        await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+        await runGit(repo.dir, ["commit", "-am", "second"]);
+        for (const path of unreadable) {
+          await chmod(path, 0o000);
+        }
+        // Branch round: scratch.txt would fail as unreadable if it were opened.
+        const branch = await prepareOk(repo.dir);
+        expect(branch.value.normalized_source).toBe("branch");
+        expect(branch.value.excluded).toEqual([
+          { path: "big.txt", reason: "too-large" },
+          { path: "claude-oauth-token", reason: "secret-name" },
+        ]);
+        // Local round: the name and size exclusions still never open the files.
+        await chmod(unreadable[2], 0o644);
+        await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+        const local = await prepareOk(repo.dir);
+        expect(local.value.excluded).toEqual([
+          { path: "big.txt", reason: "too-large" },
+          { path: "claude-oauth-token", reason: "secret-name" },
+        ]);
+        expect(local.value.untracked).toEqual(["scratch.txt"]);
+      } finally {
+        for (const path of unreadable) {
+          await chmod(path, 0o644);
+        }
+        await repo.cleanup();
+      }
+    },
+  );
+
+  test("the byte budget: exactly 2 MiB is reviewed, the next file is over budget", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const perFile = STANDALONE_REVIEW_MAX_UNTRACKED_BYTES;
+      const count = STANDALONE_REVIEW_MAX_UNTRACKED_TOTAL_BYTES / perFile;
+      const names: string[] = [];
+      for (let index = 0; index < count; index += 1) {
+        names.push(`b${index}.txt`);
+        await writeFile(join(repo.dir, `b${index}.txt`), "y".repeat(perFile), "utf8");
+      }
+      await writeFile(join(repo.dir, "z.txt"), "BUDGET-SENTINEL\n", "utf8");
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked).toEqual(names);
+      expect(result.value.excluded).toEqual([{ path: "z.txt", reason: "over-budget" }]);
+      expect(result.value.raw_diff).not.toContain("BUDGET-SENTINEL");
+    } finally {
+      await repo.cleanup();
+    }
+  }, 60_000);
+
+  test("the file budget goes to program source before other files", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await mkdir(join(repo.dir, "a-build"));
+      for (let index = 0; index < STANDALONE_REVIEW_MAX_UNTRACKED_FILES; index += 1) {
+        await writeFile(join(repo.dir, "a-build", `out${index}.txt`), "z\n", "utf8");
+      }
+      await mkdir(join(repo.dir, "src"));
+      await writeFile(join(repo.dir, "src", "main.ts"), "export const m = 1;\n", "utf8");
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked).toContain("src/main.ts");
+      expect(result.value.excluded).toEqual([{ path: "a-build/out99.txt", reason: "over-budget" }]);
+    } finally {
+      await repo.cleanup();
+    }
+  }, 60_000);
+
+  test("an untracked symlink is diffed as its link text, never followed", async () => {
+    const repo = await repoWithCommit();
+    const outside = await mkdtemp(join(tmpdir(), "accord-review-outside-"));
+    try {
+      await writeFile(join(outside, "secret.txt"), "API_TOKEN=SENTINELx1\n", "utf8");
+      await symlink(join(outside, "secret.txt"), join(repo.dir, "link"));
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.untracked).toEqual(["link"]);
+      expect(result.value.excluded).toEqual([]);
+      expect(result.value.raw_diff).toContain("new file mode 120000");
+      expect(result.value.raw_diff).not.toContain("SENTINEL");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+      await repo.cleanup();
+    }
+  });
+});
+
+test("excluded paths are shown with control characters escaped", () => {
+  expect(
+    formatStandaloneReviewExcluded([
+      { path: "a\u001b[2Kb.token", reason: "secret-name" },
+      { path: "c\rd", reason: "unreadable" },
+    ]),
+  ).toBe("a\\x1b[2Kb.token (secret-name), c\\x0dd (unreadable)");
 });

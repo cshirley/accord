@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { redactText } from "../src/state/redact.js";
+import { containsSecret, redactText } from "../src/state/redact.js";
 
 // Seeds are built at runtime so no full token is ever committed.
 const alnum36 = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8".slice(0, 36);
@@ -224,5 +224,77 @@ describe("private key blocks", () => {
     const result = redactText(text);
     expect(result.value).toBe("before\n[REDACTED]\nafter");
     expect(result.redactions).toBe(1);
+  });
+});
+
+describe("containsSecret (review gate)", () => {
+  // Built at runtime so no full token is committed.
+  const pem = ["-----BEGIN RSA ", "PRIVATE KEY-----\nabc\n-----END RSA ", "PRIVATE KEY-----"].join(
+    "",
+  );
+  const pgp = ["-----BEGIN PGP ", "PRIVATE KEY BLOCK-----"].join("");
+  it.each([
+    ["PEM private key", pem],
+    ["PGP private key", pgp],
+    ["Bearer token", `Authorization: Bearer ${"abcd1234".repeat(2)}`],
+    ["sk- token", seeds.openai],
+    ["AWS key id", seeds.aws],
+    ["github_pat", seeds.githubPat],
+    ["ghp token", seeds.github],
+    ["NAME=value", "DB_PASSWORD=hunter22"],
+    ["lower-case properties", "spring.datasource.password=Pr0dPass"],
+    ["yaml key: value", "db_password: hunter2-stg"],
+    ["json key", `{ "apiKey": "${"AIza"}${"Sy0123456789".repeat(3)}" }`],
+    ["ini with spaces", `aws_secret_access_key = ${"wJalr0".repeat(5)}`],
+    ["url credentials", "DATABASE_URL: postgres://app:s3cret@db/app"],
+    ["stripe key", `${"sk"}_live_${"a1B2c3D4".repeat(3)}`],
+    ["slack token", `${"xo"}xb-${"1234567890".repeat(2)}`],
+    ["gitlab token", `${"gl"}pat-${"a1B2c3D4e5".repeat(2)}`],
+    ["npm token", `${"np"}m_${"a1B2c3".repeat(6)}`],
+    ["jwt", `${"ey"}J${"hbGciOiJI".repeat(2)}.${"ey"}J${"zdWIiOiIx".repeat(2)}.${"c2lnbmF0dXJl"}`],
+  ])("flags %s", (_label, text) => {
+    expect(containsSecret(text)).toBe(true);
+  });
+
+  it.each([
+    ["source with token in a name", "export const verify = (token: string) => token.length > 0;"],
+    ["call", "tokenizer.split(x)"],
+    ["env reference", 'export GITHUB_TOKEN="$GITHUB_TOKEN"'],
+    ["env default", "TOKEN=${TOKEN:-}"],
+    ["empty value", 'API_TOKEN=""'],
+    ["property access", "token: process.env.TOKEN"],
+    ["type annotation", "password: string;"],
+    ["plain word literal", 'const tokenType = "Bearer";'],
+  ])("does not flag %s", (_label, text) => {
+    expect(containsSecret(text)).toBe(false);
+  });
+
+  it("gives the same answer on repeated calls (no shared regex state)", () => {
+    expect([
+      containsSecret(`${"#".repeat(80)}\nAPI_TOKEN=one1`),
+      containsSecret("API_TOKEN=two2"),
+    ]).toEqual([true, true]);
+  });
+
+  it("flags the value of a sensitive environment variable", () => {
+    process.env.ACCORD_TEST_SECRET_TOKEN = "zq9-unique-value-123";
+    try {
+      expect(containsSecret("x zq9-unique-value-123 y")).toBe(true);
+    } finally {
+      delete process.env.ACCORD_TEST_SECRET_TOKEN;
+    }
+  });
+
+  it("stays fast on long runs of word characters", () => {
+    const started = performance.now();
+    for (const text of [
+      "y".repeat(262144),
+      `x://${"u".repeat(262144)}:`,
+      "token".repeat(52428),
+      "a.".repeat(131072),
+    ]) {
+      containsSecret(text);
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

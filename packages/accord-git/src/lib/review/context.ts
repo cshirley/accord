@@ -12,6 +12,7 @@ import {
   writePrShardFiles,
 } from "@clive.shirley/accord-core/review/pr.js";
 import {
+  formatStandaloneReviewExcluded,
   isStandaloneReviewTestFile,
   prepareStandaloneReviewContext,
   resolveStandaloneReviewSourceAlias,
@@ -69,9 +70,7 @@ export function formatReviewContext(d: {
   }
   if (d.excluded && d.excluded.length > 0) {
     lines.push(
-      `Security review incomplete: ${String(d.excluded.length)} untracked file(s) not reviewed and not read: ${d.excluded
-        .map((file) => `${file.path} (${file.reason})`)
-        .join(", ")}`,
+      `Security review incomplete: ${String(d.excluded.length)} untracked file(s) not reviewed or passed on: ${formatStandaloneReviewExcluded(d.excluded)}`,
     );
   }
   if (d.shards && d.shards.length > 1) {

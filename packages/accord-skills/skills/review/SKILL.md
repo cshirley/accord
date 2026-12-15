@@ -105,7 +105,7 @@ Run **`git_review_context`** with `--cwd` set to the intended checkout. Pass `si
 - **“Review my last commit”** → with a clean tree, `branch` may include that commit among others since `origin/HEAD`. For one commit only, user should say so or provide a explicit rev range (not built into the ladder).
 - **Empty ladder** → tool error or `details.empty`; nothing to review. Suggest `git status` and which layer they want.
 - **`origin/HEAD` missing** → branch step fails; fix remote/HEAD or make local changes to review via `local`.
-- **`details.excluded` non-empty** → the security review is incomplete: say so at the top of the report (`Security review incomplete: N untracked files not reviewed`) and list each file with its reason. For a `secret-name` or `secret-content` file that is **not source code** (config, keys, env files), suggest adding it to `.gitignore`: it could be committed by mistake. For source code, suggest the user remove the secret, or review the file by hand. Never open an excluded file.
+- **`details.excluded` non-empty** → the security review is incomplete: say so at the top of the report (`Security review incomplete: N untracked files not reviewed`) and list each file with its reason (`secret-name`, `secret-content`, `too-large`, `over-budget`, `nested-repo`, `unreadable`). For a `secret-name` or `secret-content` file that is **not source code** (config, keys, env files), suggest adding it to `.gitignore`: it could be committed by mistake. For source code, suggest the user remove the secret, or review the file by hand. Never open an excluded file.
 
 Always state **`Source: <local|branch>`** (from tool text or `details.source`) at the top of the synthesized report.
 
@@ -132,7 +132,7 @@ When the review finishes (success or failure), delete `details.temp_dir`.
 When the ledger exists and its last round has a `tree`:
 
 - Pass `since: <that tree>` to `git_review_context`. The diff is then only what changed since that round, including fixes. If the tool says the tree is not in the store, run a full review.
-- Pass `ledger_path` to `git_review_tasks`. Reviewers check that findings marked `fixed` really are, skip `accepted` ones, and spend their effort on the change.
+- Pass `ledger_path` to `git_review_tasks`. Reviewers check that findings marked `fixed` really are, skip an `accepted` finding only while the code it flagged (its `anchor`) is unchanged, and spend their effort on the change.
 - If the fixes touched code outside the delta's files (callers, shared helpers), add those files by running a full review of that area instead.
 
 Run a full review (no `since`) when the user asks, after a large rewrite, or when the last round had agent failures.

@@ -263,17 +263,21 @@ describe("accord-git standalone review wrappers", () => {
   });
 
   test.each([
-    ["index not a number", { shards: [{ index: "1", files: ["a"], diff_path: "/a" }] }],
-    ["files not strings", { shards: [{ index: 1, files: [1], diff_path: "/a" }] }],
-    ["files missing", { shards: [{ index: 1, diff_path: "/a" }] }],
-    ["diff_path missing", { shards: [{ index: 1, files: ["a"] }] }],
-    ["no shards key", {}],
-  ])("readReviewShards rejects %s", async (_name, content) => {
+    [
+      "index not a number",
+      { shards: [{ index: "1", files: ["a"], diff_path: "/a" }] },
+      "malformed",
+    ],
+    ["files not strings", { shards: [{ index: 1, files: [1], diff_path: "/a" }] }, "malformed"],
+    ["files missing", { shards: [{ index: 1, diff_path: "/a" }] }, "malformed"],
+    ["diff_path missing", { shards: [{ index: 1, files: ["a"] }] }, "malformed"],
+    ["no shards key", {}, "no shards"],
+  ])("readReviewShards rejects %s", async (_name, content, message) => {
     const dir = await mkdtemp(join(tmpdir(), "accord-review-shapes-"));
     try {
       const path = join(dir, "shards.json");
       await writeFile(path, JSON.stringify(content));
-      expect(() => readReviewShards(path)).toThrow();
+      expect(() => readReviewShards(path)).toThrow(message);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -301,7 +305,7 @@ describe("accord-git standalone review wrappers", () => {
     expect(text).toContain("ledger.json (none yet)");
     expect(text).toContain("Untracked files included as new files: a.ts");
     expect(text).toContain(
-      "Security review incomplete: 1 untracked file(s) not reviewed and not read: .envrc (secret-name)",
+      "Security review incomplete: 1 untracked file(s) not reviewed or passed on: .envrc (secret-name)",
     );
 
     const summary = formatReviewTasks({

@@ -41,13 +41,64 @@ function sensitiveEnvValues(): string[] {
 }
 
 /**
- * True when `text` holds anything {@link redactText} would mask: a private key, a known token
- * format, a Bearer token, a `NAME=value` assignment with a sensitive name, or the value of a
- * sensitive environment variable. Used to keep such files out of review diffs entirely.
+ * Key names that usually hold a credential, in any case and with `_`, `-` or `.` around them.
+ * Bounded and anchored at a name start: an unbounded `[\w.-]*` backtracks quadratically on long
+ * runs of word characters (a 256 KiB minified line took minutes).
+ */
+const GATE_KEY =
+  "(?<![\\w.-])[\\w.-]{0,40}(?:passw(?:or)?d|passwd|pwd|secret|token|api[_.-]?key|access[_.-]?key|private[_.-]?key|credential)[\\w.-]{0,40}";
+/** A literal that mixes letters and digits: `hunter2-stg` yes, `"Bearer"` or `"string"` no. */
+const GATE_VALUE_LOOKS_SECRET = "(?=[^\\s\"']*[0-9])(?=[^\\s\"']*[A-Za-z])";
+
+/**
+ * Review gate only (not used for redaction, where over-masking hurts): secret shapes that the
+ * redaction patterns above don't cover. Over-matching here costs a file listed as excluded.
+ */
+const GATE_RES: RegExp[] = [
+  // `key = "literal"`, `key: 'literal'`, `"key": "literal"`: a quoted literal of 6+ chars with
+  // no spaces and no `$` (a `"$VAR"` reference is not a secret).
+  new RegExp(
+    `["']?${GATE_KEY}["']?\\s*[:=]\\s*["']${GATE_VALUE_LOOKS_SECRET}[^"'\\s$]{6,}["']`,
+    "i",
+  ),
+  // `key=value` / `key: value` unquoted, up to the end of the line (config files, .properties,
+  // INI). Dots and brackets are left out so `token: process.env.TOKEN` and calls don't match.
+  new RegExp(
+    `^\\s*${GATE_KEY}\\s*[:=]\\s*${GATE_VALUE_LOOKS_SECRET}[^\\s"'$#{}()<>;,.\\[\\]]{6,}\\s*$`,
+    "im",
+  ),
+  // URL credentials (`postgres://app:s3cret@db`). Scheme length bounded, as for GATE_KEY.
+  /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/:@'"]{1,256}:[^\s/@'"]{3,256}@/i,
+  /-----BEGIN (?:PGP |OPENSSH |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/,
+  /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /\bAIza[0-9A-Za-z_-]{35}\b/,
+  /\bglpat-[A-Za-z0-9_-]{20,}/,
+  /\bnpm_[A-Za-z0-9]{36}\b/,
+  /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/,
+];
+
+/**
+ * True when `text` holds anything {@link redactText} would mask (a private key, a known token
+ * format, a Bearer token, a `NAME=value` assignment with a sensitive name, the value of a
+ * sensitive environment variable) or a wider set of secret shapes: lower-case and `key: value`
+ * forms, URL credentials, PGP keys and more token formats. Keeps such files out of review diffs.
  */
 export function containsSecret(text: string): boolean {
-  const detectors = [ASSIGNMENT_RE, BEARER_RE, ...TOKEN_RES];
-  if (detectors.some((re) => new RegExp(re.source, re.flags.replace("g", "")).test(text))) {
+  // Fresh copies: the shared `g` regexes keep `lastIndex` between calls.
+  const assignments = new RegExp(ASSIGNMENT_RE.source, ASSIGNMENT_RE.flags);
+  for (const match of text.matchAll(assignments)) {
+    const raw = match[2] ?? "";
+    const inner = /^["']/.test(raw) ? raw.slice(1, -1) : raw;
+    // Same skips as redactText, plus `$VAR` / `${VAR}` references, which hold no value.
+    if (inner !== "" && !inner.startsWith("[REDACTED") && !inner.startsWith("$")) {
+      return true;
+    }
+  }
+  const detectors = [BEARER_RE, ...TOKEN_RES].map(
+    (re) => new RegExp(re.source, re.flags.replace("g", "")),
+  );
+  if ([...detectors, ...GATE_RES].some((re) => re.test(text))) {
     return true;
   }
   return sensitiveEnvValues().some((value) => text.includes(value));
