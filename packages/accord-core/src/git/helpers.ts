@@ -51,6 +51,9 @@ export async function gitRun(
     maxBuffer: 10 * 1024 * 1024,
   });
   if (options.input !== undefined) {
+    // git may exit before reading all of stdin (EPIPE); its exit code carries the real failure,
+    // so a stream error must not become an uncaught exception.
+    running.child.stdin?.on("error", () => {});
     running.child.stdin?.end(options.input);
   }
   const { stdout, stderr } = await running;

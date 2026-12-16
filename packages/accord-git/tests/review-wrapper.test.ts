@@ -320,4 +320,25 @@ describe("accord-git standalone review wrappers", () => {
     expect(summary).toContain("Sharded: 2 shard(s)");
     expect(summary).toContain("subagent task(s): review-code, review-security.");
   });
+
+  test("formatReviewContext escapes control and bidi characters in file names", () => {
+    const evil = "x\u001b[2J‮y.ts";
+    const text = formatReviewContext({
+      source: "local",
+      normalized_source: "local",
+      repo_root: "/repo",
+      file_list: [evil],
+      diff_path: "/tmp/diff.patch",
+      temp_dir: "/tmp",
+      excerpt: "",
+      test_command: null,
+      has_test_files: false,
+      includes_unstaged: false,
+      untracked: [evil],
+    });
+    expect(text).toContain("Files (1): x\\x1b[2J\\u202ey.ts");
+    expect(text).toContain("Untracked files included as new files: x\\x1b[2J\\u202ey.ts");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("‮");
+  });
 });

@@ -2,7 +2,18 @@
  * Standalone diff review — core helpers for `/review` skill and `accord review`.
  */
 
-import { lstat, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { git, gitRoot, gitRun, isSecretFile } from "../git/helpers.js";
@@ -71,20 +82,45 @@ export type StandaloneReviewExcludedFile = {
 };
 
 /**
- * An excluded file for display: control characters escaped, so a crafted name (ESC, CR, OSC)
- * can't rewrite the warning that lists it.
+ * A path for display in tool text or a terminal: C0 and C1 control characters and bidi controls
+ * escaped, so a crafted name (ESC, CSI, OSC, CR, U+202E) can't rewrite or reorder the lines
+ * around it.
  */
-export function formatStandaloneReviewExcluded(files: StandaloneReviewExcludedFile[]): string {
-  return files.map((file) => `${escapeControlChars(file.path)} (${file.reason})`).join(", ");
-}
-
-function escapeControlChars(text: string): string {
+export function formatStandaloneReviewPath(path: string): string {
   let out = "";
-  for (const char of text) {
-    const code = char.charCodeAt(0);
-    out += code < 0x20 || code === 0x7f ? `\\x${code.toString(16).padStart(2, "0")}` : char;
+  for (const char of path) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      out += `\\x${code.toString(16).padStart(2, "0")}`;
+    } else if (isBidiControl(code)) {
+      out += `\\u${code.toString(16).padStart(4, "0")}`;
+    } else {
+      out += char;
+    }
   }
   return out;
+}
+
+function isBidiControl(code: number): boolean {
+  return (
+    code === 0x061c ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/** Paths for display, escaped and comma-separated. */
+export function formatStandaloneReviewPaths(paths: string[]): string {
+  return paths.map(formatStandaloneReviewPath).join(", ");
+}
+
+/** Excluded files for display: escaped path plus reason. */
+export function formatStandaloneReviewExcluded(files: StandaloneReviewExcludedFile[]): string {
+  return files
+    .map((file) => `${formatStandaloneReviewPath(file.path)} (${file.reason})`)
+    .join(", ");
 }
 
 export type StandaloneReviewLocalLayer = "staged" | "unstaged";
@@ -309,10 +345,14 @@ function budgetOrder(a: UntrackedCandidate, b: UntrackedCandidate): number {
 async function listUntrackedCandidates(root: string): Promise<{
   candidates: UntrackedCandidate[];
   excluded: StandaloneReviewExcludedFile[];
+  /** Every untracked, non-ignored file (nested repositories left out). */
+  files: string[];
 }> {
+  // LC_ALL=C: the unreadable-directory warning below is parsed, so it must not be translated.
   const { stdout, stderr } = await gitRun(
     ["ls-files", "--others", "--exclude-standard", "-z"],
     root,
+    { env: { ...process.env, LC_ALL: "C" } },
   );
   const listed = stdout.split("\0").filter(Boolean);
   const candidates: UntrackedCandidate[] = [];
@@ -342,7 +382,7 @@ async function listUntrackedCandidates(root: string): Promise<{
     }
     candidates.push({ path, size: stats.size, symlink: stats.isSymbolicLink() });
   }
-  return { candidates, excluded };
+  return { candidates, excluded, files: listed.filter((path) => !path.endsWith("/")) };
 }
 
 /** `ls-files` warns `could not open directory 'x/': Permission denied` and skips the directory. */
@@ -410,8 +450,9 @@ async function readUntrackedDiff(
   } catch {
     return { reason: "unreadable" };
   }
-  // The file may have changed between the read and the diff: scan what is passed on.
-  return containsSecret(diff) ? { reason: "secret-content" } : { diff };
+  // The file may have changed between the read and the diff: scan what is passed on, with the
+  // `+` markers removed so line-anchored patterns (`key: value`) still match.
+  return containsSecret(diff.replace(/^\+/gm, "")) ? { reason: "secret-content" } : { diff };
 }
 
 function joinDiffs(...diffs: string[]): string {
@@ -431,19 +472,42 @@ type StandaloneReviewEmpty = {
   branch_error?: unknown;
 };
 
-type StandaloneReviewGathered =
+/** `untracked_all`: every untracked file now, reviewed or not (a since round carries the rest). */
+type StandaloneReviewGathered = { untracked_all: string[] } & (
   | { kind: "diff"; diff: StandaloneReviewDiff }
-  | { kind: "empty"; empty: StandaloneReviewEmpty };
+  | { kind: "empty"; empty: StandaloneReviewEmpty }
+);
+
+/**
+ * The branch step needs both refs. A missing one (no remote, `origin/HEAD` not set, unborn HEAD)
+ * means "no branch step", not a failure; any other git error is a real failure and propagates.
+ */
+async function missingBranchRef(root: string): Promise<Error | undefined> {
+  for (const ref of ["origin/HEAD", "HEAD"]) {
+    try {
+      await gitRun(["rev-parse", "--verify", "-q", `${ref}^{commit}`], root);
+    } catch {
+      return new Error(
+        ref === "HEAD"
+          ? "no commit on this branch to compare with origin/HEAD"
+          : "no origin/HEAD to compare the branch with (no remote, or run `git remote set-head origin -a`)",
+      );
+    }
+  }
+  return undefined;
+}
 
 async function collectStandaloneReviewDiff(root: string): Promise<StandaloneReviewGathered> {
   const local = await collectLocalReviewDiff(root);
   const listing = await listUntrackedCandidates(root);
+  const untracked_all = listing.files;
 
   if (local.raw_diff.trim() || local.file_list.length > 0) {
     const untracked = await readUntrackedDiffs(root, listing.candidates);
     const normalized_source: StandaloneReviewNormalizedSource = "local";
     return {
       kind: "diff",
+      untracked_all,
       diff: {
         raw_diff: joinDiffs(local.raw_diff, untracked.raw_diff),
         file_list: mergeUniquePaths(local.file_list, untracked.files),
@@ -456,22 +520,21 @@ async function collectStandaloneReviewDiff(root: string): Promise<StandaloneRevi
     };
   }
 
-  // No origin/HEAD (a new repo, no remote) fails this step; untracked files still get a review.
+  // No origin/HEAD (a new repo, no remote) skips this step; untracked files still get a review.
   let branchDiff = "";
   let branchFiles: string[] = [];
-  let branchError: unknown;
-  try {
+  const branchError = await missingBranchRef(root);
+  if (branchError === undefined) {
     branchDiff = await git(["diff", ...RAW_DIFF_FLAGS, "origin/HEAD...HEAD"], root);
     branchFiles = parseGitNameOnly(
       await git(["diff", "--name-only", "-z", "origin/HEAD...HEAD"], root),
     );
-  } catch (error) {
-    branchError = error;
   }
 
   if (branchDiff.trim() || branchFiles.length > 0) {
     return {
       kind: "diff",
+      untracked_all,
       diff: {
         raw_diff: branchDiff,
         file_list: branchFiles,
@@ -488,6 +551,7 @@ async function collectStandaloneReviewDiff(root: string): Promise<StandaloneRevi
   if (untracked.files.length > 0) {
     return {
       kind: "diff",
+      untracked_all,
       diff: {
         raw_diff: joinDiffs(untracked.raw_diff),
         file_list: untracked.files,
@@ -501,6 +565,7 @@ async function collectStandaloneReviewDiff(root: string): Promise<StandaloneRevi
   }
   return {
     kind: "empty",
+    untracked_all,
     empty: { excluded, ...(branchError !== undefined ? { branch_error: branchError } : {}) },
   };
 }
@@ -590,50 +655,157 @@ async function snapshotGitEnv(root: string, stateDir: string): Promise<NodeJS.Pr
 /** git exits 0 after only warning about an unreadable directory, then leaves its files out. */
 const UNREADABLE_WARNING = /permission denied|could not open directory/i;
 
-/** Stage-0 entries of `git ls-files -s -z` (conflicted paths are taken from the working tree). */
-function mergedIndexEntries(raw: string): string {
-  const entries = raw.split("\0").filter((entry) => /^\d+ [0-9a-f]+ 0\t/.test(entry));
-  return entries.length > 0 ? `${entries.join("\0")}\0` : "";
+/**
+ * Settings for git calls on the temporary index: write it whole (no split index into the git
+ * dir), and don't consult or update the fsmonitor daemon or the untracked cache.
+ */
+const SNAPSHOT_GIT_CONFIG = [
+  "-c",
+  "core.splitIndex=false",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.untrackedCache=false",
+];
+
+/** Paths per `git ls-tree` call when carrying entries forward (keeps argv short). */
+const CARRY_CHUNK = 200;
+
+/** Fails unless `since` is a tree hash present in the review store. */
+async function checkSinceTree(
+  root: string,
+  stateDir: string,
+  since: string,
+): Promise<Result<NodeJS.ProcessEnv>> {
+  if (!isReviewTreeHash(since)) {
+    return err(`since must be a tree hash from an earlier git_review_context (got ${since})`);
+  }
+  const env = await snapshotGitEnv(root, stateDir);
+  try {
+    await gitRun(["cat-file", "-e", `${since}^{tree}`], root, { env });
+  } catch {
+    return err(
+      `since tree ${since} is not in the review store (${stateDir}); run a full review instead`,
+    );
+  }
+  return ok(env);
 }
 
 /**
- * Hash what this round reviewed into the review store and return the tree hash. The temporary
- * index starts as a copy of the real index's entries, so staged, intent-to-add and
- * `git rm --cached` paths are as the round's diff showed them; then the working-tree side of each
- * unstaged change (`git diff --name-only` against the real index, which leaves out skip-worktree
- * and assume-unchanged entries) and the reviewed untracked files are added. Nothing the round did
- * not show is read: excluded or unreviewed untracked files, and files removed from the index,
- * stay out and show up in a later round's delta only once they are reviewed. Entries are copied
- * without stat data, so a same-size edit can't hide; the user's index is never written.
+ * Index entries (ls-tree format) from the `since` tree for untracked files this round did not
+ * review, so a since delta shows nothing for them instead of a deletion. Only paths that are in
+ * the `since` tree and not in the real index are looked up (`diff-index --diff-filter=D`), so the
+ * cost follows the change, not the repository size.
+ */
+async function carriedEntries(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  since: string,
+  unreviewedUntracked: string[],
+): Promise<string[]> {
+  if (unreviewedUntracked.length === 0) return [];
+  const onlyInSince = new Set(
+    parseGitNameOnly(
+      (
+        await gitRun(
+          ["diff-index", "--cached", "--name-only", "-z", "--diff-filter=D", since],
+          root,
+          { env },
+        )
+      ).stdout,
+    ),
+  );
+  const wanted = unreviewedUntracked.filter((path) => onlyInSince.has(path));
+  const entries: string[] = [];
+  for (let start = 0; start < wanted.length; start += CARRY_CHUNK) {
+    const chunk = wanted.slice(start, start + CARRY_CHUNK);
+    const exact = new Set(chunk);
+    const listed = (
+      await gitRun(["--literal-pathspecs", "ls-tree", "-r", "-z", since, "--", ...chunk], root, {
+        env,
+      })
+    ).stdout;
+    for (const entry of listed.split("\0")) {
+      const tab = entry.indexOf("\t");
+      // `<mode> blob <oid>\t<path>`: exact paths only (a pathspec can match a directory prefix).
+      if (tab > 0 && entry.includes(" blob ") && exact.has(entry.slice(tab + 1))) {
+        entries.push(entry);
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Hash what this round reviewed into the review store and return the tree hash.
+ *
+ * The temporary index starts as a byte copy of the real index, so staged, intent-to-add,
+ * conflicted, skip-worktree and `git rm --cached` paths are as the round's diff showed them, with
+ * no whole-index listing held in memory. Then `update-index --add --remove --replace --stdin`
+ * takes exact paths (never a pathspec, which would expand a tracked file now replaced by a
+ * directory to the untracked files inside it): the working-tree side of each unstaged change
+ * (`git diff --name-only` against the real index, which leaves out skip-worktree and
+ * assume-unchanged entries; a deletion removes the entry, a conflict takes the working-tree
+ * file) and the reviewed untracked files. On a since round, untracked files not reviewed this
+ * round keep their entry from the `since` tree (`carryUntracked`). Nothing the round did not show
+ * is read from disk; the user's index is never written.
+ *
+ * Known gap: the snapshot is taken after the diff, so an edit saved in between is recorded
+ * without being reviewed.
  */
 export async function snapshotStandaloneReviewTree(
   cwd: string,
   stateDir: string,
   reviewedUntracked: string[],
+  options: { since?: string; carryUntracked?: string[] } = {},
 ): Promise<string> {
   const root = await reviewRoot(cwd);
   const env = await snapshotGitEnv(root, stateDir);
   const work = await mkdtemp(join(tmpdir(), "accord-review-snap-"));
-  const indexEnv = { ...env, GIT_INDEX_FILE: join(work, "index") };
+  const tempIndex = join(work, "index");
+  const indexEnv = { ...env, GIT_INDEX_FILE: tempIndex };
   try {
-    const entries = mergedIndexEntries((await gitRun(["ls-files", "-s", "-z"], root)).stdout);
-    const unstaged = parseGitNameOnly((await gitRun(["diff", "--name-only", "-z"], root)).stdout);
-    await gitRun(["read-tree", "--empty"], root, { env: indexEnv });
-    if (entries) {
-      await gitRun(["update-index", "-z", "--index-info"], root, { env: indexEnv, input: entries });
+    const realIndex = resolve(
+      root,
+      (await gitRun(["rev-parse", "--git-path", "index"], root)).stdout.trim(),
+    );
+    try {
+      await copyFile(realIndex, tempIndex);
+      // Keep the real index's timestamp: git trusts an entry's stat data unless the entry is
+      // "racy" (modified at or after the index was written), so a fresh timestamp on the copy
+      // would let a same-size edit keep its old blob although `git diff` listed it.
+      const { atime, mtime } = await stat(realIndex);
+      await utimes(tempIndex, atime, mtime);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      await gitRun(["read-tree", "--empty"], root, { env: indexEnv });
     }
+    const unstaged = parseGitNameOnly((await gitRun(["diff", "--name-only", "-z"], root)).stdout);
     const paths = mergeUniquePaths(unstaged, reviewedUntracked);
     if (paths.length > 0) {
       const { stderr } = await gitRun(
-        ["--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        [...SNAPSHOT_GIT_CONFIG, "update-index", "--add", "--remove", "--replace", "-z", "--stdin"],
         root,
         { env: indexEnv, input: `${paths.join("\0")}\0` },
       );
       if (UNREADABLE_WARNING.test(stderr)) {
-        throw new Error(`git add could not read part of the tree: ${stderr.slice(0, 200)}`);
+        throw new Error(
+          `git update-index could not read part of the tree: ${stderr.slice(0, 200)}`,
+        );
       }
     }
-    const tree = (await gitRun(["write-tree"], root, { env: indexEnv })).stdout.trim();
+    if (options.since) {
+      const carried = await carriedEntries(root, env, options.since, options.carryUntracked ?? []);
+      if (carried.length > 0) {
+        await gitRun([...SNAPSHOT_GIT_CONFIG, "update-index", "-z", "--index-info"], root, {
+          env: indexEnv,
+          input: `${carried.join("\0")}\0`,
+        });
+      }
+    }
+    const tree = (
+      await gitRun([...SNAPSHOT_GIT_CONFIG, "write-tree"], root, { env: indexEnv })
+    ).stdout.trim();
     if (!isReviewTreeHash(tree)) {
       throw new Error(`snapshot gave no tree hash: ${tree.slice(0, 80)}`);
     }
@@ -650,18 +822,12 @@ export async function diffStandaloneReviewSnapshots(
   since: string,
   tree: string,
 ): Promise<Result<{ raw_diff: string; file_list: string[] }>> {
-  if (!isReviewTreeHash(since)) {
-    return err(`since must be a tree hash from an earlier git_review_context (got ${since})`);
-  }
   const root = await reviewRoot(cwd);
-  const env = await snapshotGitEnv(root, stateDir);
-  try {
-    await gitRun(["cat-file", "-e", `${since}^{tree}`], root, { env });
-  } catch {
-    return err(
-      `since tree ${since} is not in the review store (${stateDir}); run a full review instead`,
-    );
+  const checked = await checkSinceTree(root, stateDir, since);
+  if (!checked.ok) {
+    return checked;
   }
+  const env = checked.value;
   try {
     const raw_diff = (await gitRun(["diff", ...RAW_DIFF_FLAGS, since, tree], root, { env })).stdout;
     const file_list = parseGitNameOnly(
@@ -677,9 +843,11 @@ export async function prepareStandaloneReviewContext(
   cwd: string,
   options: { since?: string } = {},
 ): Promise<Result<StandaloneReviewPreparedContext>> {
+  let root: string;
   let gathered: StandaloneReviewGathered;
   try {
-    gathered = await collectStandaloneReviewDiff(await reviewRoot(cwd));
+    root = await reviewRoot(cwd);
+    gathered = await collectStandaloneReviewDiff(root);
   } catch (error) {
     return err(`Failed to gather git diff: ${errorText(error)}`);
   }
@@ -705,21 +873,34 @@ export async function prepareStandaloneReviewContext(
   let state_dir: string;
   let tree: string;
   try {
-    state_dir = await resolveStandaloneReviewStateDir(cwd);
-    if (!options.since) {
+    state_dir = await resolveStandaloneReviewStateDir(root);
+    if (options.since) {
+      const checked = await checkSinceTree(root, state_dir, options.since);
+      if (!checked.ok) {
+        return checked;
+      }
+    } else {
       // A full review starts a new series: drop earlier snapshots (they may hold copies of files
       // since deleted or ignored). Only this round's tree is kept for the next `since`.
       await rm(join(state_dir, "objects"), { recursive: true, force: true });
     }
-    tree = await snapshotStandaloneReviewTree(cwd, state_dir, base.untracked ?? []);
+    const reviewedUntracked = base.untracked ?? [];
+    const reviewedSet = new Set(reviewedUntracked);
+    tree = await snapshotStandaloneReviewTree(root, state_dir, reviewedUntracked, {
+      ...(options.since
+        ? {
+            since: options.since,
+            carryUntracked: gathered.untracked_all.filter((path) => !reviewedSet.has(path)),
+          }
+        : {}),
+    });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return err(`Failed to snapshot the working tree for review: ${message}`);
+    return err(`Failed to snapshot the working tree for review: ${errorText(error)}`);
   }
 
   let reviewed: StandaloneReviewDiff = base;
   if (options.since) {
-    const delta = await diffStandaloneReviewSnapshots(cwd, state_dir, options.since, tree);
+    const delta = await diffStandaloneReviewSnapshots(root, state_dir, options.since, tree);
     if (!delta.ok) {
       return delta;
     }

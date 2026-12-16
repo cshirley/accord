@@ -13,6 +13,7 @@ import {
 } from "@clive.shirley/accord-core/review/pr.js";
 import {
   formatStandaloneReviewExcluded,
+  formatStandaloneReviewPaths,
   isStandaloneReviewTestFile,
   prepareStandaloneReviewContext,
   resolveStandaloneReviewSourceAlias,
@@ -52,7 +53,7 @@ export function formatReviewContext(d: {
     `Source: ${d.source}`,
     `Normalized source: ${d.normalized_source}`,
     `Repo root: ${d.repo_root}`,
-    `Files (${String(d.file_list.length)}): ${d.file_list.join(", ") || "(none)"}`,
+    `Files (${String(d.file_list.length)}): ${formatStandaloneReviewPaths(d.file_list) || "(none)"}`,
     `Diff file: ${d.diff_path}`,
     `Temp dir (delete when review finishes): ${d.temp_dir}`,
   ];
@@ -66,7 +67,9 @@ export function formatReviewContext(d: {
     lines.push(`Ledger: ${d.ledger_path}${d.ledger_exists ? "" : " (none yet)"}`);
   }
   if (d.untracked && d.untracked.length > 0) {
-    lines.push(`Untracked files included as new files: ${d.untracked.join(", ")}`);
+    lines.push(
+      `Untracked files included as new files: ${formatStandaloneReviewPaths(d.untracked)}`,
+    );
   }
   if (d.excluded && d.excluded.length > 0) {
     lines.push(
@@ -126,7 +129,9 @@ async function planReviewShards(
       shards,
       shards_path,
       ...(plan.skipped.length > 0
-        ? { shard_note: `Generated files listed, not reviewed: ${plan.skipped.join(", ")}` }
+        ? {
+            shard_note: `Generated files listed, not reviewed: ${formatStandaloneReviewPaths(plan.skipped)}`,
+          }
         : {}),
     };
   } catch (error) {

@@ -206,6 +206,7 @@ async function buildOne(
             "diff",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
             review.sha,
             next.sha,
             "--",

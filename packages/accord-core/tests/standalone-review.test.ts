@@ -14,12 +14,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { gitRun } from "../src/git/helpers.js";
 import { buildPrReviewTasks, planPrShards, splitDiffByFile } from "../src/review/pr.js";
 import {
   buildShardedStandaloneReviewTasks,
   buildStandaloneReviewTasks,
   excerptStandaloneReviewDiff,
   formatStandaloneReviewExcluded,
+  formatStandaloneReviewPath,
+  formatStandaloneReviewPaths,
   gatherStandaloneReviewDiff,
   isLikelySecretPath,
   isStandaloneReviewTestFile,
@@ -1247,30 +1250,6 @@ describe("standalone review: the snapshot holds what the round showed", () => {
     }
   });
 
-  test("diff drivers are off: a textconv filter never decrypts into the review diff", async () => {
-    const repo = await repoWithCommit();
-    try {
-      await writeFile(join(repo.dir, ".gitattributes"), "*.enc diff=dec\n", "utf8");
-      await runGit(repo.dir, ["config", "diff.dec.textconv", "sed s/CIPHER/PLAIN-SENTINEL/"]);
-      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v1\n", "utf8");
-      await runGit(repo.dir, ["add", ".gitattributes", "tracked.enc"]);
-      await runGit(repo.dir, ["commit", "-m", "enc"]);
-      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v2\n", "utf8");
-      await writeFile(join(repo.dir, "new.enc"), "CIPHER-new\n", "utf8");
-      const first = await prepareOk(repo.dir);
-      expect(first.value.untracked).toEqual(["new.enc"]);
-      expect(first.value.raw_diff).toContain("+CIPHER-v2");
-      expect(first.value.raw_diff).toContain("+CIPHER-new");
-      expect(first.value.raw_diff).not.toContain("PLAIN-SENTINEL");
-      await writeFile(join(repo.dir, "tracked.enc"), "CIPHER-v3\n", "utf8");
-      const second = await prepareOk(repo.dir, { since: first.value.tree });
-      expect(second.value.raw_diff).toContain("+CIPHER-v3");
-      expect(second.value.raw_diff).not.toContain("PLAIN-SENTINEL");
-    } finally {
-      await repo.cleanup();
-    }
-  });
-
   test("non-ASCII tracked paths come back unquoted, in full and since rounds", async () => {
     const repo = await repoWithCommit();
     try {
@@ -1383,6 +1362,8 @@ describe("standalone review: since rounds and failures", () => {
         await writeFile(join(repo.dir, `b${index}.txt`), "y".repeat(perFile), "utf8");
       }
       await writeFile(join(repo.dir, "z.txt"), "BUDGET-SENTINEL\n", "utf8");
+      // Unreadable: a read would report "unreadable", so "over-budget" proves it was never opened.
+      await chmod(join(repo.dir, "z.txt"), 0o000);
       const result = await gatherStandaloneReviewDiff(repo.dir);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
@@ -1390,6 +1371,7 @@ describe("standalone review: since rounds and failures", () => {
       expect(result.value.excluded).toEqual([{ path: "z.txt", reason: "over-budget" }]);
       expect(result.value.raw_diff).not.toContain("BUDGET-SENTINEL");
     } finally {
+      await chmod(join(repo.dir, "z.txt"), 0o644).catch(() => {});
       await repo.cleanup();
     }
   }, 60_000);
@@ -1404,12 +1386,15 @@ describe("standalone review: since rounds and failures", () => {
       }
       await mkdir(join(repo.dir, "src"));
       await writeFile(join(repo.dir, "src", "main.ts"), "export const m = 1;\n", "utf8");
+      // Unreadable: a read would report "unreadable", so "over-budget" proves it was never opened.
+      await chmod(join(repo.dir, "a-build", "out99.txt"), 0o000);
       const result = await gatherStandaloneReviewDiff(repo.dir);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.value.untracked).toContain("src/main.ts");
       expect(result.value.excluded).toEqual([{ path: "a-build/out99.txt", reason: "over-budget" }]);
     } finally {
+      await chmod(join(repo.dir, "a-build", "out99.txt"), 0o644).catch(() => {});
       await repo.cleanup();
     }
   }, 60_000);
@@ -1442,4 +1427,387 @@ test("excluded paths are shown with control characters escaped", () => {
       { path: "c\rd", reason: "unreadable" },
     ]),
   ).toBe("a\\x1b[2Kb.token (secret-name), c\\x0dd (unreadable)");
+  expect(formatStandaloneReviewPath("del\u007f c1\u009b[2K bidi\u202Etxt.ts")).toBe(
+    "del\\x7f c1\\x9b[2K bidi\\u202etxt.ts",
+  );
+  expect(formatStandaloneReviewPaths(["ok.ts", "x\u2066y.ts"])).toBe("ok.ts, x\\u2066y.ts");
+});
+
+describe("standalone review: round 3 fixes", () => {
+  test.each([
+    ["only an excluded file inside", false],
+    ["an excluded and a reviewed file inside", true],
+  ])(
+    "a tracked file replaced by a directory: excluded files inside never reach a round (%s)",
+    async (_label, withReviewed) => {
+      const repo = await repoWithCommit();
+      try {
+        await writeFile(join(repo.dir, "conf"), "plain\n", "utf8");
+        await runGit(repo.dir, ["add", "conf"]);
+        await runGit(repo.dir, ["commit", "-m", "conf"]);
+        await rm(join(repo.dir, "conf"));
+        await mkdir(join(repo.dir, "conf"));
+        await writeFile(join(repo.dir, "conf", ".envrc"), "export K=SENTINEL-1\n", "utf8");
+        await writeFile(join(repo.dir, "conf", "app.yml"), "db_password: SENTINEL-hunter2\n");
+        if (withReviewed) {
+          await writeFile(join(repo.dir, "conf", "app.ts"), "export const a = 1;\n", "utf8");
+        }
+        const first = await prepareOk(repo.dir);
+        expect(first.value.excluded).toEqual([
+          { path: "conf/.envrc", reason: "secret-name" },
+          { path: "conf/app.yml", reason: "secret-content" },
+        ]);
+        expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual(
+          withReviewed ? ["conf/app.ts", "tracked.txt"] : ["tracked.txt"],
+        );
+
+        await writeFile(join(repo.dir, "conf", ".envrc"), "export K=SENTINEL-2\n", "utf8");
+        await writeFile(join(repo.dir, "conf", "app.yml"), "db_password: SENTINEL-hunter3\n");
+        await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+        const second = await prepareOk(repo.dir, { since: first.value.tree });
+        expect(second.value.file_list).toEqual(["tracked.txt"]);
+        expect(second.value.raw_diff).not.toContain("SENTINEL");
+      } finally {
+        await repo.cleanup();
+      }
+    },
+  );
+
+  test("a reviewed untracked file that is excluded later is not shown as deleted", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await writeFile(join(repo.dir, "notes.txt"), "hello\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.untracked).toEqual(["notes.txt"]);
+      await writeFile(join(repo.dir, "notes.txt"), "hello\nAPI_TOKEN=abc123xyz\n", "utf8");
+      await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.excluded).toEqual([{ path: "notes.txt", reason: "secret-content" }]);
+      expect(second.value.file_list).toEqual(["tracked.txt"]);
+      expect(second.value.raw_diff).not.toContain("notes.txt");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a reviewed untracked file is not shown as deleted when the next round is a branch round", async () => {
+    const repo = await repoWithOrigin();
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await writeFile(join(repo.dir, "notes.txt"), "hello\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.untracked).toEqual(["notes.txt"]);
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\nfix\n", "utf8");
+      await runGit(repo.dir, ["commit", "-am", "fix"]);
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.normalized_source).toBe("branch");
+      expect(second.value.file_list).toEqual(["tracked.txt"]);
+      expect(second.value.raw_diff).not.toContain("notes.txt");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("an unstaged deletion is in the snapshot; restoring the file is a change", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "gone.ts"), "export const g = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "gone.ts"]);
+      await runGit(repo.dir, ["commit", "-m", "gone"]);
+      await rm(join(repo.dir, "gone.ts"));
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual([
+        "tracked.txt",
+      ]);
+      await writeFile(join(repo.dir, "gone.ts"), "export const g = 1;\n", "utf8");
+      const second = await prepareOk(repo.dir, { since: first.value.tree });
+      expect(second.value.file_list).toEqual(["gone.ts"]);
+      expect(second.value.raw_diff).toContain("+export const g = 1;");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a same-size edit made in the second the index was written is snapshotted as edited", async () => {
+    const repo = await createBareTestRepo();
+    try {
+      // git compares whole seconds and rehashes an entry only when it is as new as the index
+      // file. Commit and edit early in one second, snapshot in a later one: an index copy with a
+      // fresh timestamp would trust the stale stat data and keep "v1".
+      await new Promise((resolve) => setTimeout(resolve, 1020 - (Date.now() % 1000)));
+      await writeFile(join(repo.dir, "f.txt"), "v1\n", "utf8");
+      await runGit(repo.dir, ["add", "f.txt"]);
+      await runGit(repo.dir, ["commit", "-qm", "init"]);
+      await writeFile(join(repo.dir, "f.txt"), "v2\n", "utf8");
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      const prepared = await prepareOk(repo.dir);
+      expect(prepared.value.file_list).toEqual(["f.txt"]);
+      const { stdout } = await execFile("git", ["show", `${prepared.value.tree}:f.txt`], {
+        cwd: repo.dir,
+        env: storeEnv(prepared.value.state_dir, repo.dir),
+      });
+      expect(stdout).toBe("v2\n");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a new repository with no index file: untracked files are reviewed and snapshotted", async () => {
+    const repo = await createBareTestRepo();
+    try {
+      await writeFile(join(repo.dir, "a.ts"), "export const a = 1;\n", "utf8");
+      const prepared = await prepareOk(repo.dir);
+      expect(prepared.value.untracked).toEqual(["a.ts"]);
+      expect(await treeFiles(repo.dir, prepared.value.state_dir, prepared.value.tree)).toEqual([
+        "a.ts",
+      ]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("an unstaged rename: the new name is reviewed as untracked, the old one is gone", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "a.ts"), "export const a = 1;\n", "utf8");
+      await runGit(repo.dir, ["add", "a.ts"]);
+      await runGit(repo.dir, ["commit", "-m", "a"]);
+      await rm(join(repo.dir, "a.ts"));
+      await writeFile(join(repo.dir, "b.ts"), "export const a = 1;\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.untracked).toEqual(["b.ts"]);
+      expect(await treeFiles(repo.dir, first.value.state_dir, first.value.tree)).toEqual([
+        "b.ts",
+        "tracked.txt",
+      ]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a merge conflict: the snapshot holds the working-tree file the diff showed", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await runGit(repo.dir, ["checkout", "-q", "-b", "side"]);
+      await writeFile(join(repo.dir, "tracked.txt"), "side\n", "utf8");
+      await runGit(repo.dir, ["commit", "-qam", "side"]);
+      await runGit(repo.dir, ["checkout", "-q", "main"]);
+      await writeFile(join(repo.dir, "tracked.txt"), "main\n", "utf8");
+      await runGit(repo.dir, ["commit", "-qam", "main"]);
+      await expect(runGit(repo.dir, ["merge", "-q", "side"])).rejects.toThrow();
+      await writeFile(join(repo.dir, "tracked.txt"), "resolved\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      const { stdout } = await execFile("git", ["show", `${first.value.tree}:tracked.txt`], {
+        cwd: repo.dir,
+        env: storeEnv(first.value.state_dir, repo.dir),
+      });
+      expect(stdout).toBe("resolved\n");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("an assume-unchanged file's local edit stays out of the snapshot", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await writeFile(join(repo.dir, "db.yml"), "password: from-repo\n", "utf8");
+      await runGit(repo.dir, ["add", "db.yml"]);
+      await runGit(repo.dir, ["commit", "-m", "db"]);
+      await runGit(repo.dir, ["update-index", "--assume-unchanged", "db.yml"]);
+      await writeFile(join(repo.dir, "db.yml"), "password: LOCAL-SENTINEL\n", "utf8");
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const first = await prepareOk(repo.dir);
+      expect(first.value.raw_diff).not.toContain("LOCAL-SENTINEL");
+      const { stdout } = await execFile("git", ["show", `${first.value.tree}:db.yml`], {
+        cwd: repo.dir,
+        env: storeEnv(first.value.state_dir, repo.dir),
+      });
+      expect(stdout).toBe("password: from-repo\n");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("a large index (listing over 10 MiB) is snapshotted without being held in memory", async () => {
+    const repo = await repoWithCommit();
+    try {
+      const empty = (await runGitCapture(repo.dir, ["hash-object", "-w", "/dev/null"])).trim();
+      const dir = "a/fairly/long/directory/path/used/to/make/the/index/listing/big";
+      const paths = Array.from({ length: 120_000 }, (_, index) => `${dir}/f${index}.txt`);
+      await gitRun(["update-index", "-z", "--index-info"], repo.dir, {
+        input: `${paths.map((path) => `100644 ${empty}\t${path}`).join("\0")}\0`,
+      });
+      await runGit(repo.dir, ["commit", "-qm", "many"]);
+      await gitRun(["update-index", "--skip-worktree", "-z", "--stdin"], repo.dir, {
+        input: `${paths.join("\0")}\0`,
+      });
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      const prepared = await prepareOk(repo.dir);
+      expect(prepared.value.file_list).toEqual(["tracked.txt"]);
+    } finally {
+      await repo.cleanup();
+    }
+  }, 120_000);
+
+  test("branch step errors other than a missing origin/HEAD are reported, not skipped", async () => {
+    const repo = await repoWithOrigin();
+    try {
+      await runGit(repo.dir, ["checkout", "-q", "--orphan", "fresh"]);
+      await runGit(repo.dir, ["commit", "-qm", "unrelated", "--allow-empty"]);
+      await writeFile(join(repo.dir, "scratch.ts"), "export const s = 1;\n", "utf8");
+      const result = await prepareStandaloneReviewContext(repo.dir);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("Failed to gather git diff");
+      expect(result.error).toContain("no merge base");
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test.skipIf(isRoot)(
+    "an unreadable untracked directory is listed, whatever the locale",
+    async () => {
+      const repo = await repoWithCommit();
+      const locked = join(repo.dir, "locked");
+      const saved = { LC_ALL: process.env.LC_ALL, LANGUAGE: process.env.LANGUAGE };
+      try {
+        await mkdir(locked);
+        await writeFile(join(locked, "a.ts"), "export const a = 1;\n", "utf8");
+        await chmod(locked, 0o000);
+        await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+        process.env.LC_ALL = "de_DE.UTF-8";
+        process.env.LANGUAGE = "de";
+        const result = await gatherStandaloneReviewDiff(repo.dir);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.value.excluded).toEqual([{ path: "locked/", reason: "unreadable" }]);
+      } finally {
+        for (const [name, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+        await chmod(locked, 0o755);
+        await repo.cleanup();
+      }
+    },
+  );
+
+  test("a branch round never diffs an untracked file; a local round does", async () => {
+    const repo = await repoWithOrigin();
+    const trace = join(repo.dir, "..", `${join(repo.dir).split("/").pop()}-trace.log`);
+    const savedTrace = process.env.GIT_TRACE;
+    try {
+      await writeFile(join(repo.dir, "tracked.txt"), "v2\n", "utf8");
+      await runGit(repo.dir, ["commit", "-am", "second"]);
+      await writeFile(join(repo.dir, "scratch.txt"), "scratch\n", "utf8");
+      process.env.GIT_TRACE = trace;
+      const branch = await prepareOk(repo.dir);
+      expect(branch.value.normalized_source).toBe("branch");
+      expect(await readFile(trace, "utf8")).not.toContain("--no-index");
+
+      await writeFile(join(repo.dir, "tracked.txt"), "v3\n", "utf8");
+      const local = await prepareOk(repo.dir);
+      expect(local.value.untracked).toEqual(["scratch.txt"]);
+      expect(await readFile(trace, "utf8")).toContain("--no-index");
+    } finally {
+      if (savedTrace === undefined) delete process.env.GIT_TRACE;
+      else process.env.GIT_TRACE = savedTrace;
+      await rm(trace, { force: true });
+      await repo.cleanup();
+    }
+  });
+});
+
+/** `*.enc` goes through a textconv driver, `*.x` through an external diff command. */
+async function withDiffDrivers(dir: string): Promise<void> {
+  await writeFile(join(dir, ".gitattributes"), "*.enc diff=dec\n*.x diff=ext\n", "utf8");
+  await runGit(dir, ["config", "diff.dec.textconv", "sed s/CIPHER/PLAIN-SENTINEL/"]);
+  await runGit(dir, ["config", "diff.ext.command", "echo EXT-SENTINEL"]);
+}
+
+async function expectRawDiff(raw: string, lines: string[]): Promise<void> {
+  for (const line of lines) expect(raw).toContain(line);
+  expect(raw).not.toContain("PLAIN-SENTINEL");
+  expect(raw).not.toContain("EXT-SENTINEL");
+}
+
+describe("standalone review: diff drivers are off at every diff call", () => {
+  test("local changes vs HEAD", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await withDiffDrivers(repo.dir);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-1\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-1\n", "utf8");
+      await runGit(repo.dir, ["add", "-A"]);
+      await runGit(repo.dir, ["commit", "-qm", "drivers"]);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-2\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-2\n", "utf8");
+      const prepared = await prepareOk(repo.dir);
+      await expectRawDiff(prepared.value.raw_diff, ["+CIPHER-2", "+RAW-2"]);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-3\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-3\n", "utf8");
+      const since = await prepareOk(repo.dir, { since: prepared.value.tree });
+      await expectRawDiff(since.value.raw_diff, ["+CIPHER-3", "+RAW-3"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("unborn HEAD: staged and unstaged layers", async () => {
+    const repo = await createBareTestRepo();
+    try {
+      await withDiffDrivers(repo.dir);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-1\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-1\n", "utf8");
+      await runGit(repo.dir, ["add", "-A"]);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-2\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-2\n", "utf8");
+      const result = await gatherStandaloneReviewDiff(repo.dir);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.local_layers).toEqual(["staged", "unstaged"]);
+      await expectRawDiff(result.value.raw_diff, ["+CIPHER-1", "+CIPHER-2", "+RAW-1", "+RAW-2"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("branch vs origin/HEAD", async () => {
+    const repo = await repoWithOrigin();
+    try {
+      await withDiffDrivers(repo.dir);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-1\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-1\n", "utf8");
+      await runGit(repo.dir, ["add", "-A"]);
+      await runGit(repo.dir, ["commit", "-qm", "drivers"]);
+      await runGit(repo.dir, ["push", "-q", "origin", "main"]);
+      await writeFile(join(repo.dir, "a.enc"), "CIPHER-2\n", "utf8");
+      await writeFile(join(repo.dir, "b.x"), "RAW-2\n", "utf8");
+      await runGit(repo.dir, ["commit", "-qam", "change"]);
+      const prepared = await prepareOk(repo.dir);
+      expect(prepared.value.normalized_source).toBe("branch");
+      await expectRawDiff(prepared.value.raw_diff, ["+CIPHER-2", "+RAW-2"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
+
+  test("untracked files", async () => {
+    const repo = await repoWithCommit();
+    try {
+      await withDiffDrivers(repo.dir);
+      await runGit(repo.dir, ["add", ".gitattributes"]);
+      await runGit(repo.dir, ["commit", "-qm", "attrs"]);
+      await writeFile(join(repo.dir, "new.enc"), "CIPHER-new\n", "utf8");
+      await writeFile(join(repo.dir, "new.x"), "RAW-new\n", "utf8");
+      const prepared = await prepareOk(repo.dir);
+      expect(prepared.value.untracked).toEqual(["new.enc", "new.x"]);
+      await expectRawDiff(prepared.value.raw_diff, ["+CIPHER-new", "+RAW-new"]);
+    } finally {
+      await repo.cleanup();
+    }
+  });
 });

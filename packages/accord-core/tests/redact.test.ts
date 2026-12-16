@@ -297,4 +297,57 @@ describe("containsSecret (review gate)", () => {
     }
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  // Digit-free and lower-case values: the round-2 gate only caught values that mixed letters and
+  // digits, so a plain-word password in a `key=value` line or a quoted literal passed.
+  it.each([
+    ["lower-case key=value, digit-free", "db_password=sunshine"],
+    ["properties key, digit-free", "spring.datasource.password=SuperSecretProdPassword"],
+    ["upper-case env key with a colon", "DB_PASSWORD: sunshine"],
+    ["quoted literal, digit-free", 'password = "correcthorsebattery"'],
+    ["SQL IDENTIFIED BY", "CREATE USER app IDENTIFIED BY 'sunshine99';"],
+    ["SQL PASSWORD keyword", "ALTER ROLE app WITH PASSWORD 'sunshinesun';"],
+    ["Gradle storePassword", "storePassword 'sunshinesun'"],
+    ["AIza key in a call", `initMap(${"AIza"}${"Sy0123456789".repeat(3).slice(0, 35)})`],
+    ["restricted Stripe key", `${"rk"}_live_${"a1B2c3D4".repeat(3)}`],
+    ["URL credentials with a digit-free password", "postgres://app:sunshine@db/app"],
+  ])("flags %s", (_label, text) => {
+    expect(containsSecret(text)).toBe(true);
+  });
+
+  // References and type names that carry a digit, so the mixed-value rule alone would flag them.
+  it.each([
+    ["property access with a digit", "token: process.env.TOKEN2"],
+    ["quoted env reference with a digit", 'api_key: "$API_KEY2"'],
+    ["config path with a digit", "password: config.db.pass1"],
+    ["URL-valued key", "tokenUrl=https://auth.example.com/oauth2/token"],
+    ["name of a secret, not its value", 'secretName = "prod-db-credentials"'],
+    ["typed env key", "  DB_PASSWORD: string"],
+    ["JSON schema type", '{"password": "string"}'],
+    ["relative path value", "key_file=./certs/server1.pem"],
+    ["home path value", "token_path=~/tokens/dev1"],
+    ["CLI usage line with a type placeholder", "  --api-key=string   API key to send"],
+  ])("does not flag %s", (_label, text) => {
+    expect(containsSecret(text)).toBe(false);
+  });
+
+  it("documents the known miss: a lower-case key: value with a digit-free value", () => {
+    expect(containsSecret("db_password: sunshine")).toBe(false);
+  });
+
+  // Inputs that made the round-2 gate backtrack for seconds or minutes on one 256 KiB line.
+  it.each([
+    ["newline runs", "\n".repeat(262144)],
+    ["space-newline runs", " \n".repeat(131072)],
+    ["CRLF runs", "\r\n".repeat(131072)],
+    ["repeated KEY", "KEY".repeat(87381)],
+    ["repeated TOKEN=", "TOKEN=".repeat(43690)],
+    ["repeated -eyJ", "-eyJ".repeat(65536)],
+    ["repeated BEGIN lines", "-----BEGIN \n".repeat(21845)],
+    ["repeated key: lines", "password: \n".repeat(23831)],
+  ])("stays fast on %s", (_label, text) => {
+    const started = performance.now();
+    containsSecret(text);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
