@@ -2,6 +2,7 @@ import { execFile as execFileCb } from "node:child_process";
 import { promisify } from "node:util";
 import {
   buildStandaloneReviewTasks,
+  formatStandaloneReviewExcluded,
   isStandaloneReviewTestFile,
   parseStandaloneReviewAgentResult,
   prepareStandaloneReviewContext,
@@ -31,6 +32,12 @@ export async function runReviewCommand(
   }
 
   const review = prepared.value;
+  if (review.excluded && review.excluded.length > 0) {
+    cliNotify(
+      "warning",
+      `Not reviewed (untracked, not passed on): ${formatStandaloneReviewExcluded(review.excluded)}`,
+    );
+  }
   cliNotify(
     "info",
     `Reviewing ${review.source} diff (${String(review.file_list.length)} files) at ${review.diff_path}.`,
@@ -44,6 +51,7 @@ export async function runReviewCommand(
       file_list: review.file_list,
       local_layers: review.local_layers,
       test_output: testOutput,
+      depth_rules: true,
     });
 
     cliNotify("info", `Starting ${tasks.map((task) => task.agent).join(", ")} in parallel…`);
