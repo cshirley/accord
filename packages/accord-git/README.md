@@ -29,8 +29,8 @@ Commit and PR flows repeat the same steps: status, diff, branch, ticket hints, s
 | `repo_harness_context` | Dev Harness config from `AGENTS.md` (verification_commands, test, lint, type_check) |
 | `repo_verify` | Run harness verification commands in repo cwd or a resolved worktree |
 | `git_worktree_resolve` | Find a worktree path by ticket, branch, or path fragment |
-| `git_review_context` | Standalone review ladder (local staged+unstaged vs HEAD → branch); writes full diff to a temp file and returns `repo_root`, `diff_path`, `file_list`, `source_alias`, `local_layers`, and test hints |
-| `git_review_tasks` | Build `tasks[]` for reviewer agents (review-code, review-security, optional review-test) — used by the `review` skill; not `accord review` |
+| `git_review_context` | Standalone review ladder from the repo root (local staged+unstaged+untracked vs HEAD → branch → untracked only; untracked files are capped and scanned for secrets by name and content); writes full diff to a temp file and returns `repo_root`, `diff_path`, `file_list`, `source_alias`, `local_layers`, test hints, `untracked`/`excluded`, the snapshot `tree` (pass back as `since` for a change-only round), `ledger_path`, and `shards_path` for large diffs |
+| `git_review_tasks` | Build `tasks[]` for reviewer agents (review-code, review-security, optional review-test), optionally per shard (`shards_path`), with confirmed `invariants` and the round `ledger_path` — used by the `review` skill; not `accord review` |
 | `pr_review_context` | Prepare a GitHub PR for sharded review: metadata, head worktree, diff shards, reviewer tasks |
 | `pr_review_report` | Merge sharded review packets into one severity report with a Coverage section |
 | `pr_review_post` | Create a pending (draft) GitHub review from the report; never submits |

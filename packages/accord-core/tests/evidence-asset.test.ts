@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AccordTrailer, buildCommitMessage } from "../src/commit/commit-grammar";
@@ -348,6 +348,24 @@ describe("ASDLC-1/AC-5 evidence asset content (ASDLC-1/TC-5)", () => {
     expect(md).not.toContain('+import { foo } from "../src/foo";');
     expect(md).not.toContain("+l1");
     expect(md).not.toContain("+g1");
+  });
+
+  it("review-to-fix patches never run a textconv or external diff driver", async () => {
+    await buildHistory();
+    // Local attributes and config only: the history is unchanged. A textconv driver (sops, gpg)
+    // would decrypt into the patch; an external driver would replace it.
+    writeFileSync(
+      join(repo.dir, ".git", "info", "attributes"),
+      "tests/*.ts diff=dec\nsrc/*.ts diff=ext\n",
+    );
+    run("config", "diff.dec.textconv", "sed s/expect/PLAIN-SENTINEL/");
+    run("config", "diff.ext.command", "echo EXT-SENTINEL");
+    const [asset] = await buildEvidenceAsset(ID, [2], { cwd: repo.dir, config: CONFIG });
+    const md = asset?.md ?? "";
+    expect(md).toContain("+  expect(foo(token)).toBe(2);");
+    expect(md).toContain("+export const fixedFoo = 5;");
+    expect(md).not.toContain("PLAIN-SENTINEL");
+    expect(md).not.toContain("EXT-SENTINEL");
   });
 
   it("a merged PR (task 2,3) yields one asset per task, each with its own content", async () => {

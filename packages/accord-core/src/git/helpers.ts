@@ -35,12 +35,29 @@ export async function gitRoot(cwd: string, signal?: AbortSignal): Promise<string
 }
 
 export async function git(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
-  const { stdout } = await execFile("git", args, {
+  return (await gitRun(args, cwd, { signal })).stdout;
+}
+
+/** `git` with an optional env, returning stderr too (git reports some failures as warnings). */
+export async function gitRun(
+  args: string[],
+  cwd: string,
+  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; input?: string } = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const running = execFile("git", args, {
     cwd,
-    signal,
+    signal: options.signal,
+    env: options.env,
     maxBuffer: 10 * 1024 * 1024,
   });
-  return stdout;
+  if (options.input !== undefined) {
+    // git may exit before reading all of stdin (EPIPE); its exit code carries the real failure,
+    // so a stream error must not become an uncaught exception.
+    running.child.stdin?.on("error", () => {});
+    running.child.stdin?.end(options.input);
+  }
+  const { stdout, stderr } = await running;
+  return { stdout, stderr };
 }
 
 /** Paths from `git status --porcelain` (repo-relative). */

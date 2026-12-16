@@ -127,7 +127,15 @@ export async function fetchPrDiff(
   await git(["fetch", "origin", `pull/${String(number)}/head`], root, signal);
   await git(["fetch", "origin", base], root, signal);
   return git(
-    ["diff", "--no-color", "--no-ext-diff", "--find-renames", `origin/${base}...${headOid}`],
+    // --no-textconv: a textconv driver (sops, gpg) would decrypt into a diff sent to reviewers.
+    [
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--find-renames",
+      `origin/${base}...${headOid}`,
+    ],
     root,
     signal,
   );

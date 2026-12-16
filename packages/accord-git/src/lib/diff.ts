@@ -176,8 +176,9 @@ export async function assembleSmartDiff(
   const [numstatUnstaged, numstatStaged, diffUnstaged, diffStaged] = await Promise.all([
     git(["diff", "--numstat"], cwd, signal),
     git(["diff", "--staged", "--numstat"], cwd, signal),
-    git(["diff", "-U1"], cwd, signal),
-    git(["diff", "--staged", "-U1"], cwd, signal),
+    // The diffs go to an agent: no textconv or external driver (sops, gpg would decrypt).
+    git(["diff", "--no-textconv", "--no-ext-diff", "-U1"], cwd, signal),
+    git(["diff", "--staged", "--no-textconv", "--no-ext-diff", "-U1"], cwd, signal),
   ]);
 
   // Merge file stats (staged + unstaged)
