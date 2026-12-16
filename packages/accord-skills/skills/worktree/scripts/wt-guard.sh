@@ -4,6 +4,8 @@
 #   wt-guard.sh where [dir]              print root, branch, linked-or-main, and sibling worktrees
 #   wt-guard.sh inside <root> <path>...  exit 0 if every path is inside <root>; else list offenders, exit 1
 #   wt-guard.sh find <query>             print worktree paths whose path or branch contains <query>
+#   wt-guard.sh ticket <ticket>          print the ticket root under $ACCORD_WT_ROOT (default ~/src/.wt)
+#                                        and each repo worktree recorded there by wt-new.sh
 #
 # Exit codes: 0 ok, 1 offenders or no match, 3 not a git repo, 64 usage.
 
@@ -119,6 +121,9 @@ case "$cmd" in
     echo "root=$root"
     echo "branch=$branch"
     echo "kind=$kind"
+    # A worktree created by wt-new.sh sits directly under its ticket root.
+    parent="$(dirname -- "$root")"
+    if [[ -f "$parent/.wt-ticket.tsv" ]]; then echo "ticket=$parent"; fi
     echo "worktrees:"
     git worktree list --porcelain | awk '
       /^worktree /{p=substr($0,10)} /^branch /{b=substr($0,8); sub(/^refs\/heads\//,"",b)} /^$/{if(p){print "  " p " " b}; p="";b=""} END{if(p)print "  " p " " b}'
@@ -152,8 +157,21 @@ case "$cmd" in
     done < <(git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^branch /{b=substr($0,8); sub(/^refs\/heads\//,"",b)} /^$/{if(p)print p "\t" b; p="";b=""} END{if(p)print p "\t" b}')
     exit "$found"
     ;;
+  ticket)
+    ticket="${1:-}"
+    [[ -n "$ticket" && "$ticket" != */* && "$ticket" != "." && "$ticket" != ".." ]] || { echo "usage: wt-guard.sh ticket <ticket>" >&2; exit 64; }
+    ticket_root="${ACCORD_WT_ROOT:-$HOME/src/.wt}/$ticket"
+    [[ -f "$ticket_root/.wt-ticket.tsv" ]] || { echo "wt-guard: no ticket root at $ticket_root" >&2; exit 1; }
+    echo "ticket_root=$(cd -- "$ticket_root" && pwd -P)"
+    # Columns: repo, worktree, main checkout, branch, base, baseline.
+    while IFS=$'\t' read -r r_name r_dest _ r_branch _ _; do
+      [[ -n "$r_name" ]] || continue
+      printf '%s\t%s\t%s\n' "$r_name" "$r_dest" "$r_branch"
+    done <"$ticket_root/.wt-ticket.tsv"
+    exit 0
+    ;;
   *)
-    echo "usage: wt-guard.sh where|inside|find ..." >&2
+    echo "usage: wt-guard.sh where|inside|find|ticket ..." >&2
     exit 64
     ;;
 esac
